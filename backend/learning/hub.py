@@ -2,19 +2,24 @@
 
 Everyone trains locally; this tool keeps what must be common in one place:
 
-* code                        -> git (as before)
-* data identity               -> ``config/data_manifest.json``, in git
-* finished studies/experiments -> a private Hugging Face *dataset* repo
-* fine-tuned LLM weights       -> a private Hugging Face *model* repo
+* code                         -> git (as before)
+* data identity                -> ``config/data_manifest.json``, in git
+* run metrics                  -> ``results/<study-uuid>.csv``, in git
+* optional: full study folders -> a private Hugging Face *dataset* repo
+* optional: fine-tuned LLM     -> a private Hugging Face *model* repo
 
-Run from ``backend/`` (``pip install -e ".[hub]"`` and ``hf auth login`` once)::
+Git only, from ``backend/``::
 
     python -m learning.hub manifest          # freeze local raw CSVs into the manifest
     python -m learning.hub verify            # do my CSVs match the manifest?
+    python -m learning.hub export            # write results/<uuid>.csv, then commit
+    python -m learning.hub leaderboard       # rebuild data/leaderboard*.csv
+
+Optional Hub commands (``pip install -e ".[hub]"`` and ``hf auth login`` once)::
+
     python -m learning.hub status            # what is only local / only on the Hub
     python -m learning.hub pull [--raw]      # fetch teammates' runs (and the CSVs)
     python -m learning.hub push [--dry-run] [--include-raw]
-    python -m learning.hub leaderboard       # rebuild data/leaderboard*.csv
     python -m learning.hub push-model PATH --name NAME
     python -m learning.hub pull-model --name NAME
 
@@ -22,8 +27,9 @@ Repository ids come from ``--repo`` / ``--model-repo`` or the environment
 variables ``MARKETGPT_HUB_REPO`` and ``MARKETGPT_HUB_MODEL_REPO``.
 
 Study and experiment folders are named by UUID, so sharing is append-only:
-only *complete* folders are pushed, a folder already on the Hub is never
-re-uploaded, and ``pull`` only downloads folders that are missing locally.
+one results file per study (no merge conflicts), only *complete* studies are
+exported or pushed, an existing results file or Hub folder is never
+overwritten, and ``pull`` only downloads folders that are missing locally.
 """
 
 from __future__ import annotations
@@ -36,6 +42,7 @@ import os
 import re
 import shutil
 import statistics
+import subprocess
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -47,6 +54,7 @@ DATA = BACKEND / "data"
 RAW = DATA / "raw" / "yfinance"
 SPLIT = BACKEND / "config" / "split.json"
 MANIFEST = BACKEND / "config" / "data_manifest.json"
+RESULTS = BACKEND.parent / "results"
 KINDS = ("studies", "experiments")
 INDEX = "hub_index"
 RUN_FILE = re.compile(r"^(MLP|Transformer)-(.+)-(\d+)\.json$")
@@ -323,8 +331,13 @@ COLUMNS = [
     "label", "auc", "auc_low", "auc_high", "accuracy", "always_up",
     "acc_minus_always_up", "log_loss", "constant_log_loss", "macro_f1",
     "selected_epoch", "strategy_gain", "buy_hold_gain", "data", "split",
-    "preprocessing", "commit",
+    "preprocessing", "commit", "manifest",
 ]
+NUMERIC = {
+    "seed", "epochs", "auc", "auc_low", "auc_high", "accuracy", "always_up",
+    "acc_minus_always_up", "log_loss", "constant_log_loss", "macro_f1",
+    "selected_epoch", "strategy_gain", "buy_hold_gain",
+}
 
 
 def contributors(data: Path = DATA) -> dict[str, str]:
@@ -380,17 +393,100 @@ def run_row(study: str, path: Path, who: str) -> dict[str, Any] | None:
         split=fingerprint.get("split"),
         preprocessing=fingerprint.get("preprocessing"),
         commit=run.get("commit"),
+        manifest=None,
     )
 
 
-def leaderboard(data: Path = DATA) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    who = contributors(data)
+def study_rows(folder: Path, who: str) -> list[dict[str, Any]]:
     rows = []
+    for path in sorted(folder.glob("*.json")):
+        row = run_row(folder.name, path, who)
+        if row:
+            rows.append(row)
+    return rows
+
+
+def git_author() -> str:
+    try:
+        name = subprocess.check_output(
+            ["git", "config", "user.name"], cwd=BACKEND, text=True
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        name = ""
+    return name or os.environ.get("USERNAME") or os.environ.get("USER") or "unknown"
+
+
+def export_results(
+    data: Path = DATA,
+    results: Path = RESULTS,
+    *,
+    author: str | None = None,
+    force: bool = False,
+    out=print,
+) -> list[Path]:
+    """Write ``results/<uuid>.csv`` for each complete local study not yet exported."""
+    author = author or git_author()
+    who = contributors(data)
+    manifest_id = (
+        json.loads(MANIFEST.read_text("utf-8"))["data_id"] if MANIFEST.is_file() else None
+    )
+    written = []
+    for uid, state in sorted(local_folders(data)["studies"].items()):
+        target = results / f"{uid}.csv"
+        if state != "complete":
+            out(f"  skip, not complete: {uid} ({state})")
+            continue
+        if target.exists() and not force:
+            continue
+        try:
+            config = json.loads((data / "studies" / uid / "config.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            config = {}
+        if config.get("source") == "synthetic":
+            continue  # smoke tests, not research results
+        rows = study_rows(data / "studies" / uid, who.get(uid, author))
+        if not rows:
+            continue
+        for row in rows:
+            row["manifest"] = manifest_id
+        results.mkdir(parents=True, exist_ok=True)
+        write_csv(target, rows, COLUMNS)
+        written.append(target)
+        out(f"  wrote {target.name} ({len(rows)} runs)")
+    if written:
+        out(f"Exported {len(written)} study file(s); commit them with: "
+            f"git add {results.name} && git commit")
+    else:
+        out("Nothing new to export.")
+    return written
+
+
+def read_results(results: Path = RESULTS) -> list[dict[str, Any]]:
+    rows = []
+    for path in sorted(results.glob("*.csv")):
+        with path.open(encoding="utf-8", newline="") as handle:
+            for raw in csv.DictReader(handle):
+                row: dict[str, Any] = {k: (v if v != "" else None) for k, v in raw.items()}
+                for key in NUMERIC & set(row):
+                    if row[key] is not None:
+                        number = float(row[key])
+                        row[key] = int(number) if key in {"seed", "epochs",
+                                                          "selected_epoch"} else number
+                rows.append(row)
+    return rows
+
+
+def leaderboard(
+    data: Path = DATA, results: Path = RESULTS
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Committed results first, then local studies that were not exported."""
+    rows = read_results(results)
+    seen = {(r["study"], r["model"], r["variant"], r["seed"]) for r in rows}
+    who = contributors(data)
     for folder in sorted((data / "studies").glob("*")):
         if folder.is_dir():
-            for path in sorted(folder.glob("*.json")):
-                row = run_row(folder.name, path, who.get(folder.name, "local"))
-                if row:
+            for row in study_rows(folder, who.get(folder.name, "local")):
+                if (row["study"], row["model"], row["variant"], row["seed"]) not in seen:
                     rows.append(row)
     groups: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
@@ -424,8 +520,9 @@ def write_csv(path: Path, rows: list[dict[str, Any]], columns: list[str]) -> Non
         writer.writerows(rows)
 
 
-def write_leaderboard(data: Path = DATA, out=print) -> None:
-    rows, summary = leaderboard(data)
+def write_leaderboard(data: Path = DATA, results: Path = RESULTS, out=print) -> None:
+    rows, summary = leaderboard(data, results)
+    data.mkdir(parents=True, exist_ok=True)
     write_csv(data / "leaderboard.csv", rows, COLUMNS)
     if summary:
         write_csv(data / "leaderboard_summary.csv", summary, list(summary[0]))
@@ -488,6 +585,9 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("manifest", help="freeze local CSVs into config/data_manifest.json")
     commands.add_parser("verify", help="check local CSVs against the manifest")
+    p = commands.add_parser("export", help="write results/<uuid>.csv for complete studies")
+    p.add_argument("--author", help="contributor name (default: git user.name)")
+    p.add_argument("--force", action="store_true", help="rewrite existing files")
     commands.add_parser("status", help="compare local and Hub run folders")
     p = commands.add_parser("pull", help="download teammates' runs")
     p.add_argument("--raw", action="store_true", help="also align CSVs with the Hub")
@@ -520,6 +620,9 @@ def main(argv: list[str] | None = None) -> int:
                 print("Data differs from the shared manifest.")
                 return 1
             print("Local data matches the shared manifest.")
+        elif args.command == "export":
+            export_results(author=args.author, force=args.force)
+            write_leaderboard()
         elif args.command == "status":
             repo = need(args.repo, "--repo", "MARKETGPT_HUB_REPO")
             remote = remote_folders(hub_api(), repo)

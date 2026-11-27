@@ -169,7 +169,7 @@ def test_leaderboard_groups_by_data_and_variant(tmp_path):
     write(data / "studies" / A / "notes.json", {})
     write(data / "hub_index" / f"studies-{B}.json", dict(id=B, contributor="friend"))
 
-    rows, summary = hub.leaderboard(data)
+    rows, summary = hub.leaderboard(data, tmp_path / "results")
     assert len(rows) == 3
     assert rows[0]["selected_epoch"] == 2 and rows[0]["acc_minus_always_up"] == 0
     assert {r["contributor"] for r in rows} == {"local", "friend"}
@@ -178,7 +178,7 @@ def test_leaderboard_groups_by_data_and_variant(tmp_path):
     assert groups["d2"]["runs"] == 1 and groups["d2"]["auc_std"] is None
 
     lines = []
-    hub.write_leaderboard(data, out=lines.append)
+    hub.write_leaderboard(data, tmp_path / "results", out=lines.append)
     assert (data / "leaderboard.csv").read_text().count("\n") == 4
     assert any("2 different datasets" in line for line in lines)
 
@@ -200,3 +200,62 @@ def test_cli_requires_a_repository(monkeypatch, capsys):
     monkeypatch.delenv("MARKETGPT_HUB_REPO", raising=False)
     assert hub.main(["push"]) == 2
     assert "MARKETGPT_HUB_REPO" in capsys.readouterr().err
+
+
+RUN = dict(
+    model="Transformer",
+    variant="reference",
+    seed=0,
+    epochs=30,
+    protocol=dict(label="direction", replayAsset="SPY"),
+    pooled=dict(auc=0.49, aucInterval=[0.47, 0.51], accuracy=0.55, alwaysUpAccuracy=0.55),
+    curves=[dict(step=3, selected=True)],
+    fingerprint=dict(data="d1", split="s1", preprocessing="p1"),
+)
+
+
+def test_export_writes_one_file_per_complete_study_once(tmp_path):
+    data, results = tmp_path / "data", tmp_path / "results"
+    study(data, A, **RUN)
+    study(data, B, state="running", **RUN)
+    smoke = study(data, C, **RUN)
+    write(smoke / "config.json", dict(source="synthetic"))
+    lines = []
+    written = hub.export_results(data, results, author="adam", out=lines.append)
+    assert written == [results / f"{A}.csv"]
+    assert any("not complete" in line and B in line for line in lines)
+
+    (rows,) = [hub.read_results(results)]
+    assert rows[0]["contributor"] == "adam"
+    assert rows[0]["seed"] == 0 and rows[0]["selected_epoch"] == 3
+    assert rows[0]["auc"] == pytest.approx(0.49) and rows[0]["log_loss"] is None
+
+    # Never overwrite someone's committed file unless forced.
+    assert hub.export_results(data, results, author="other", out=lambda _: None) == []
+    hub.export_results(data, results, author="other", force=True, out=lambda _: None)
+    assert hub.read_results(results)[0]["contributor"] == "other"
+
+
+def test_leaderboard_merges_committed_results_with_local_studies(tmp_path):
+    data, results = tmp_path / "data", tmp_path / "results"
+    study(tmp_path / "friend", B, **{**RUN, "pooled": {**RUN["pooled"], "auc": 0.51}})
+    hub.export_results(tmp_path / "friend", results, author="friend", out=lambda _: None)
+    study(data, A, **RUN)
+    study(data, B, **RUN)  # also present locally: the committed row wins
+
+    rows, summary = hub.leaderboard(data, results)
+    assert sorted((r["study"], r["contributor"]) for r in rows) == [
+        (A, "local"),
+        (B, "friend"),
+    ]
+    assert summary[0]["runs"] == 2
+    assert summary[0]["contributors"] == "friend,local"
+    assert summary[0]["auc_mean"] == pytest.approx(0.50)
+
+
+def test_cli_export(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(hub, "export_results", lambda **kw: calls.append(kw))
+    monkeypatch.setattr(hub, "write_leaderboard", lambda: calls.append("board"))
+    assert hub.main(["export", "--author", "adam"]) == 0
+    assert calls == [dict(author="adam", force=False), "board"]
