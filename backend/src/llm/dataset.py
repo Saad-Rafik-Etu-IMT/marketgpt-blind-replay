@@ -299,6 +299,8 @@ def build_llm_dataset(
         "system_prompt_sha256": hashlib.sha256(SYSTEM.encode()).hexdigest(),
         "facts": [{"id": f.id, "feature": f.feature, "label": f.label} for f in FACTS],
         "assets": sorted(frames),
+        "neutral_facts": reference.neutral(),
+        "inner_train_share_up": share_up,
         "dataset_fingerprint": dataset.fingerprint,
         "seed": seed,
         "teacher": {

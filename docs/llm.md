@@ -2,7 +2,7 @@
 
 `backend/src/llm/` prepares the fine-tuning of Meta Llama 3 8B Instruct (chosen by the team) for one task. Given ten facts about one anonymous asset, the model answers with a decision for the next session (long or flat), a probability of a rise, one to three facts supporting the decision and at most one fact pointing the other way.
 
-Tranche L1, documented here, contains everything that runs without a GPU: fact sheets, prompts, datasets and the validator. Training and generation (QLoRA on the Tesla M40) arrive in L2.
+Tranche L1 contains everything that runs without a GPU: fact sheets, prompts, datasets and the validator. Tranche L2 adds the fine-tuning, generation and GPU-check scripts (`backend/learning/llm/`) and the evaluation of the generated answers (`src/llm/evaluate.py`). Every script was run end to end on CPU with a miniature Llama; the 8B runs are to be launched on the Tesla M40.
 
 ## Fact sheet
 
@@ -99,7 +99,83 @@ python -m src.llm.dataset --data-dir data --mode teacher --out data/llm/teacher
 python -m src.llm.dataset --data-dir data --mode outcome --out data/llm/outcome
 ```
 
-Each folder holds `train.jsonl`, `dev.jsonl`, `eval.jsonl` and `manifest.json` (fingerprints, prompt hash, teacher metrics, counts, date ranges). `backend/data/llm/` is ignored by git.
+Each folder holds `train.jsonl`, `dev.jsonl`, `eval.jsonl` and `manifest.json` (fingerprints, prompt hash, teacher metrics, counts, date ranges, inner-training share of rises, median value of each fact). `backend/data/llm/` is ignored by git.
+
+## Fine-tuning (L2)
+
+`learning/llm/finetune.py` trains LoRA matrices on a frozen base model.
+
+- **Loss.** Cross-entropy on the answer tokens and the closing `<|eot_id|>` only. Prompt tokens get the label -100. An example longer than `--max-length` (768 by default) is dropped and counted, never truncated.
+- **QLoRA.** `--four-bit` loads the base weights in NF4 with double quantization (bitsandbytes). LoRA matrices, compute and optimizer stay in `--dtype`, float32 by default: the M40 (Maxwell, compute capability 5.2) has no bfloat16 and fp16 training of Llama 3 can overflow.
+- **Default settings.** LoRA rank 16, alpha 32, dropout 0.05 on the seven projections of every block (q, k, v, o, gate, up, down). AdamW, learning rate 2e-4, 3 % linear warm-up then cosine decay to 10 %, gradient clipping at 1.0. Batch 1 with 8 accumulation steps, 2 epochs: about 375 optimizer steps on 1500 examples. Gradient checkpointing on GPU.
+- **Selection.** Dev loss every 50 steps; the adapter with the lowest dev loss is kept. Eval rows are never read. `--max-minutes` stops between steps.
+- **Output.** `adapter/` (LoRA weights and tokenizer) and `train_manifest.json`: name `Llama-3-MarketGPT-decision-lora`, licence note, data hashes, full configuration, trainable parameter count, loss history, environment (GPU, capability, versions), peak memory.
+
+## Generation
+
+`learning/llm/generate.py` answers the eval rows greedily (no sampling), with or without an adapter. Without an adapter it gives the zero-shot reference of the base model.
+
+With `--counterfactual N`, the first N rows also get two short variants. In each, one fact is replaced by its inner-training median (percentile 50, typical), the text counterpart of the teacher's occlusion:
+
+- `occlude-top`: the fact the teacher relies on most;
+- `occlude-low`: the fact it relies on least.
+
+Variants stop after 24 tokens, enough for the decision and the probability. The output file is appended line by line and a rerun skips finished answers, so a run on the shared server can be stopped and resumed.
+
+## Evaluation of the answers
+
+`python -m src.llm.evaluate --data ... --generations ... --out report.json` (pure NumPy, no GPU).
+
+| Block | Measures |
+| --- | --- |
+| Validity | Share of answers the validator accepts; first error of the others by category (not JSON, value not copied, invented number, date, ticker...) |
+| Teacher fidelity (teacher mode) | Same decision as the teacher; mean absolute probability gap; precision and recall of the supporting facts against the teacher's; share of faithful answers |
+| Decisions | Accuracy against the realized direction, compared with always long and the teacher; log loss compared with the class frequency and the teacher. Paired date-block bootstrap from T7, blocks of 10 dates |
+| Counterfactual | Mean probability shift when the top or the low fact is neutralized; share of rows where the top fact moves the probability more; decision flip rates; share of shifts in the teacher's direction; correlation with the teacher's contribution |
+
+An invalid answer counts as the application's fallback (always long, class-frequency probability) in the decision block. Rows without a generation are excluded and counted.
+
+## GPU check
+
+`learning/llm/probe_gpu.py` runs in two stages.
+
+1. Seconds: torch and CUDA versions, GPU name, compute capability, memory, bfloat16 support, a 4-bit bitsandbytes matmul on the GPU.
+2. With `--model`, about 15 minutes: load in 4 bit, time a 50-token generation, run 10 QLoRA steps on real examples. It reports tokens per example, seconds per optimizer step, peak memory and an estimate of minutes per epoch.
+
+Any failure is written in the JSON report instead of stopping the script.
+
+## Running on srv-fisati
+
+1. Accept the licence on the Hugging Face model page and create a read token. Each person who downloads the model needs their own access.
+2. In the server venv, install torch from the cu118 index (Maxwell kernels), then the extra: `pip install -e "backend[llm]"`. Log in with `hf auth login` (older versions: `huggingface-cli login`).
+3. The model weighs about 16 GB. Check the space with `df -h ~` and point `HF_HOME` to a folder with at least 25 GB free.
+4. Copy `backend/data/llm/teacher` and `backend/data/llm/outcome` to the same place on the server.
+5. From `backend/`, on the M40 only:
+
+```bash
+export CUDA_VISIBLE_DEVICES=2
+M=meta-llama/Meta-Llama-3-8B-Instruct
+python learning/llm/probe_gpu.py --model $M --data data/llm/teacher > probe.json
+
+python learning/llm/generate.py --four-bit --data data/llm/teacher \
+    --out data/llm/runs/zero-shot/generations.jsonl --counterfactual 100
+python learning/llm/finetune.py --four-bit --data data/llm/teacher \
+    --out data/llm/runs/teacher-r16
+python learning/llm/generate.py --four-bit --adapter data/llm/runs/teacher-r16/adapter \
+    --data data/llm/teacher --out data/llm/runs/teacher-r16/generations.jsonl --counterfactual 100
+
+python -m src.llm.evaluate --data data/llm/teacher \
+    --generations data/llm/runs/teacher-r16/generations.jsonl \
+    --out data/llm/runs/teacher-r16/report.json
+```
+
+Use `tmux` or `nohup` for the long commands. Run the probe first: if bitsandbytes fails on the M40 or the time per epoch is unreasonable, stop and decide before training. The outcome arm uses the same commands with `data/llm/outcome`.
+
+Adapters, generations and reports stay in `data/llm/runs/`, never committed.
+
+## Miniature model
+
+`learning/llm/tiny.py` builds a Llama with random weights (2 layers, dimension 64, about 150 000 parameters) and a byte-level BPE tokenizer trained on the prompts, with the Llama 3 special tokens and chat template. Nothing is downloaded. It lets every script run on CPU in seconds. In the tests it memorizes two examples with LoRA and reproduces them exactly, which proves the label mask, the adapter saving and reloading, and the generation path.
 
 ## Licence
 
@@ -109,9 +185,12 @@ Llama 3 is used under the Meta Llama 3 Community License. Access on Hugging Face
 
 | File | Role |
 | --- | --- |
-| `facts.py` | Fact catalogue, formatting, train-only percentiles, sheets |
-| `prompts.py` | System prompt, chat messages, answer serialization |
-| `dataset.py` | Teacher, occlusion, targets for both modes, rows, writer, command line |
-| `validator.py` | Validity and faithfulness checks |
+| `src/llm/facts.py` | Fact catalogue, formatting, train-only percentiles, sheets |
+| `src/llm/prompts.py` | System prompt, chat messages, answer serialization |
+| `src/llm/dataset.py` | Teacher, occlusion, targets for both modes, rows, writer, command line |
+| `src/llm/validator.py` | Validity and faithfulness checks |
+| `src/llm/evaluate.py` | Scoring of generations: validity, teacher fidelity, decisions with bootstrap, counterfactuals |
+| `learning/llm/common.py` | Chat template, tokenization with answer-only labels, model and LoRA loading, environment |
+| `learning/llm/finetune.py`, `generate.py`, `probe_gpu.py`, `tiny.py` | The scripts above |
 
-Tests: `test_llm_facts.py` (formatting, percentiles, anonymity, independence from later bars), `test_llm_validator.py` (each rule), `test_llm_dataset.py` (counts, chronology, anonymity, valid targets, citations following contributions, outcome-independent citations, determinism, command line).
+Tests: `test_llm_facts.py` (formatting, percentiles, anonymity, independence from later bars), `test_llm_validator.py` (each rule), `test_llm_dataset.py` (counts, chronology, anonymity, valid targets, citations following contributions, outcome-independent citations, determinism, command line), `test_llm_evaluate.py` (perfect copy, error categories, outcome mode, counterfactual shifts), `test_llm_training.py` (Llama 3 template, label mask, schedule, overfit then valid generation, variants and resume, probe on CPU; skipped without torch, run in the optional-model CI job).

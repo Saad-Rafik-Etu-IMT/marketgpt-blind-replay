@@ -25,6 +25,14 @@ dependencies = [
 data = [
     "yfinance>=0.2.48",       # multi_level_index= keyword used by the source adapter
 ]
+# L2 LLM fine-tuning scripts (backend/learning/llm). Install torch first from the
+# index that matches the GPU (cu118 for the Maxwell Tesla M40), then this extra.
+llm = [
+    "transformers>=4.45",
+    "peft>=0.13",
+    "accelerate>=0.34",
+    "bitsandbytes>=0.43",     # 4-bit (QLoRA) loading on CUDA only
+]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",

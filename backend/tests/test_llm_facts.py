@@ -13,6 +13,7 @@ from src.llm.facts import (
     FACT_IDS,
     FACTS,
     FactError,
+    FactSheet,
     PercentileReference,
     bucket,
     check_columns,
@@ -107,3 +108,20 @@ def test_sheets_do_not_depend_on_later_bars():
     sheets_a = [s.render() for s in fact_sheets(a.x_raw[:200], ref_a)]
     sheets_b = [s.render() for s in fact_sheets(b.x_raw[:200], ref_b)]
     assert sheets_a == sheets_b
+
+
+def test_occlusion_and_round_trip():
+    reference = PercentileReference.fit(
+        np.random.default_rng(2).normal(0, 0.02, (300, 10))
+    )
+    sheet = fact_sheets(np.full(10, 0.05), reference)[0]
+    neutral = reference.neutral()
+    assert set(neutral) == set(FACT_IDS) and neutral["F1"]["percentile"] == 50
+    occluded = sheet.occlude("F3", neutral)
+    assert occluded.get("F3").value == neutral["F3"]["value"]
+    assert occluded.get("F3").level == "typical" and occluded.get("F1") == sheet.get(
+        "F1"
+    )
+    assert FactSheet.from_dict(sheet.to_dict()) == sheet
+    with pytest.raises(FactError):
+        sheet.occlude("F99", neutral)

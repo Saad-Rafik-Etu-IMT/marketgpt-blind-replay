@@ -177,6 +177,17 @@ class PercentileReference:
             )
         return cls(tuple(np.sort(col[np.isfinite(col)]) for col in x.T))
 
+    def neutral(self) -> dict[str, dict[str, object]]:
+        """Fact at its inner-training median: the text counterpart of the teacher's occlusion."""
+        return {
+            spec.id: {
+                "value": format_value(spec.kind, float(np.median(ref))),
+                "percentile": 50,
+                "level": bucket(50),
+            }
+            for spec, ref in zip(FACTS, self.sorted_values, strict=True)
+        }
+
     def percentiles(self, x_raw: np.ndarray) -> np.ndarray:
         x = np.atleast_2d(np.asarray(x_raw, dtype=float))
         out = np.empty_like(x)
@@ -205,6 +216,42 @@ class FactSheet:
             if fact.id == fact_id:
                 return fact
         raise FactError(f"unknown fact {fact_id!r}")
+
+    def occlude(self, fact_id: str, neutral: dict[str, dict[str, object]]) -> FactSheet:
+        """Same sheet with one fact replaced by its neutral (median) value."""
+        self.get(fact_id)
+        n = neutral[fact_id]
+        return FactSheet(
+            tuple(
+                (
+                    Fact(
+                        f.id,
+                        f.label,
+                        str(n["value"]),
+                        int(n["percentile"]),
+                        str(n["level"]),
+                    )
+                    if f.id == fact_id
+                    else f
+                )
+                for f in self.facts
+            )
+        )
+
+    @classmethod
+    def from_dict(cls, facts: list[dict[str, object]]) -> FactSheet:
+        return cls(
+            tuple(
+                Fact(
+                    str(f["id"]),
+                    str(f["label"]),
+                    str(f["value"]),
+                    int(f["percentile"]),  # type: ignore[call-overload]
+                    str(f["level"]),
+                )
+                for f in facts
+            )
+        )
 
     def render(self) -> str:
         return "\n".join(
