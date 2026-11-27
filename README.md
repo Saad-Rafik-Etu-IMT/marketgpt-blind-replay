@@ -18,6 +18,67 @@ are tracked in the [course work plan](docs/work-plan.md).
 
 **Educational simulation only: no real money, live broker or investment advice.**
 
+## Équipe : partager données et résultats
+
+Chacun entraîne sur sa machine, mais on veut **les mêmes données** et **voir les
+runs de tout le monde**. Tout passe par `python -m learning.hub`, à lancer depuis
+`backend/`. Détails dans [docs/shared-data.md](docs/shared-data.md).
+
+### Une seule fois (chacun)
+
+1. **Code** : `git pull`, puis dans `backend/` : `pip install -e ".[dev,hub]"`.
+2. **Hugging Face** : créer un compte sur huggingface.co et demander à être
+   ajouté à l'organisation **`Groupe-LLM`** avec le rôle *write*.
+3. **Token** : sur huggingface.co, ouvrir *Settings → Access Tokens → Create
+   new token*, choisir le type *Fine-grained* et donner *Read + Write* sur les
+   repos de `Groupe-LLM`. Copier le token (`hf_…`).
+4. **`.env`** : copier [`.env.example`](.env.example) en `.env` à la racine du
+   repo et y coller **ton** token. Ce fichier est ignoré par git : ne jamais le
+   commiter, ne jamais partager le token (un token par personne).
+5. **Données** : récupérer les 15 CSV auprès d'Adam (clé USB, serveur de
+   l'école), les mettre dans `backend/data/raw/yfinance/`, puis lancer :
+
+   ```powershell
+   python -m learning.hub verify   # doit afficher "Local data matches the shared manifest."
+   ```
+
+   Ne pas retélécharger depuis yfinance : les prix ajustés changent avec le
+   temps et vos résultats ne seraient plus comparables. Les CSV ne vont
+   **jamais** dans git (licence Yahoo : usage local uniquement).
+
+### À chaque session
+
+```powershell
+git pull                            # code + résultats des autres (results/*.csv)
+python -m learning.hub pull         # études complètes des autres (checkpoints, replays)
+# … entraîner (interface Research studies ou run_study.py) …
+python -m learning.hub export       # écrit results/<id>.csv + reconstruit le leaderboard
+git add ../results ; git commit -m "Résultats : <ce que tu as lancé>" ; git push
+python -m learning.hub push         # envoie tes études terminées sur Hugging Face
+```
+
+- **`results/<id>.csv`** (dans git) : une ligne par run, avec auteur, AUC,
+  écart à « toujours hausse », log-loss et epoch retenue. Un fichier par étude,
+  donc pas de conflit git.
+- **`backend/data/leaderboard.csv`** : le tableau comparatif de tous les runs,
+  reconstruit par `python -m learning.hub leaderboard`. Ne pas l'éditer à la
+  main.
+- **Hugging Face (`Groupe-LLM/marketgpt-shared`, privé)** : les dossiers
+  complets des études, pour ouvrir le run d'un autre dans l'interface.
+- **LLM fine-tuné** : `python -m learning.hub push-model <dossier> --name <nom>`
+  pour l'envoyer, puis `pull-model --name <nom>` pour le récupérer. Le modèle
+  arrive dans `backend/data/models/<nom>`.
+
+### Règles
+
+- On ne pousse que des études **terminées**. Le script ignore celles en cours
+  et les tests synthétiques, et ne réécrit jamais le fichier d'un autre.
+- Une seule personne change les données (`python -m learning.hub manifest`) et
+  prévient tout le monde.
+- Le holdout de test protégé ne sert **jamais** à choisir un modèle.
+- En cas de doute : `python -m learning.hub status` montre ce qui est
+  seulement chez toi et ce qui est seulement sur Hugging Face.
+
 ## Saved research studies
 
 **Research studies** launches local MLP and CPU reference Transformer runs, compares seeds and ablations, and carries the selected experiment through data inspection, evaluation, a server-held blind vote and portfolio review. The results persist on the backend. See [setup, models, jury mode and walkthrough](docs/research-studies.md). Teammates share a data manifest and per-study results in git, with a regenerated leaderboard (Hugging Face optional for checkpoints and fine-tuned models): see [shared data and results](docs/shared-data.md). This implementation supersedes the earlier dated roadmap for the validation cockpit. The course MarketGPT implementation and sealed test campaign are separate.
