@@ -25,6 +25,11 @@ dependencies = [
 data = [
     "yfinance>=0.2.48",       # multi_level_index= keyword used by the source adapter
 ]
+# Sharing runs, data and fine-tuned models through the Hugging Face Hub
+# (python -m learning.hub); never needed by tests or CI.
+hub = [
+    "huggingface_hub>=0.24",
+]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",

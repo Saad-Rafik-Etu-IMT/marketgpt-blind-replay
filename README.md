@@ -20,7 +20,7 @@ are tracked in the [course work plan](docs/work-plan.md).
 
 ## Saved research studies
 
-**Research studies** launches local MLP and CPU reference Transformer runs, compares seeds and ablations, and carries the selected experiment through data inspection, evaluation, a server-held blind vote and portfolio review. The results persist on the backend. See [setup, models, jury mode and walkthrough](docs/research-studies.md). This implementation supersedes the earlier dated roadmap for the validation cockpit. The course MarketGPT implementation and sealed test campaign are separate.
+**Research studies** launches local MLP and CPU reference Transformer runs, compares seeds and ablations, and carries the selected experiment through data inspection, evaluation, a server-held blind vote and portfolio review. The results persist on the backend. See [setup, models, jury mode and walkthrough](docs/research-studies.md). Teammates share frozen data, finished runs, a leaderboard and fine-tuned models through a private Hugging Face repo: see [shared data and results](docs/shared-data.md). This implementation supersedes the earlier dated roadmap for the validation cockpit. The course MarketGPT implementation and sealed test campaign are separate.
 
 ## Blind comparison cockpit
 

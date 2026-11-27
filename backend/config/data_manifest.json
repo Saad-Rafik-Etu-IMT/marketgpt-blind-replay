@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "data_id": "89e01eb30b6443c6ea20ca4269515e033340dabcd9b427f31071c6c7c5f2197a",
+  "split_sha256": "3134eac7d533b35428a6215b175c3ab396a14f0488d7ad1fb21344e80e67ba8e",
+  "source": {
+    "source": "yfinance",
+    "source_version": "1.8.0",
+    "retrieved_at": "2026-11-16T13:16:22.407009Z"
+  },
+  "files": {
+    "DIA.csv": {
+      "sha256": "ebd48161839a5d26acddb88ce7ce3636b06a4746860407427d26b1b127ce1b1b",
+      "rows": 7251,
+      "first_date": "1998-01-20",
+      "last_date": "2026-11-13"
+    },
+    "EEM.csv": {
+      "sha256": "03986c043a440042f6a5bdd1dbfc722dd8c10780b0218273a3326a3ab05bb10c",
+      "rows": 5936,
+      "first_date": "2003-04-14",
+      "last_date": "2026-11-13"
+    },
+    "EFA.csv": {
+      "sha256": "f571d8f900e75531030fdaec1d9e28487347b4e55fc89ea47273df6ec677f031",
+      "rows": 6342,
+      "first_date": "2001-08-27",
+      "last_date": "2026-11-13"
+    },
+    "GLD.csv": {
+      "sha256": "43f4661e162a6616f9119e6c0e347efe583774047926ed8b9d1cddcfb098f22f",
+      "rows": 5532,
+      "first_date": "2004-11-18",
+      "last_date": "2026-11-13"
+    },
+    "IEF.csv": {
+      "sha256": "1f161e8069dc662faf5e80a2e4b6cbca61e76743779eb760705ecac465ca1594",
+      "rows": 6114,
+      "first_date": "2002-07-30",
+      "last_date": "2026-11-13"
+    },
+    "IWM.csv": {
+      "sha256": "eeaad5463bfd5fbfb71a1997b5d0b4e1f55a6229f1b465ee33333858d1c45a41",
+      "rows": 6657,
+      "first_date": "2000-05-26",
+      "last_date": "2026-11-13"
+    },
+    "LQD.csv": {
+      "sha256": "04289e59e777a1edc0da85b8f9c2250760e4704ef9ce8a61b650201e52a7e2a2",
+      "rows": 6114,
+      "first_date": "2002-07-30",
+      "last_date": "2026-11-13"
+    },
+    "QQQ.csv": {
+      "sha256": "fecd8f5809b1b4c34bb713867aba3e3abc7a50303f72eb5dd7a15e2d92790d00",
+      "rows": 6965,
+      "first_date": "1999-03-10",
+      "last_date": "2026-11-13"
+    },
+    "SPY.csv": {
+      "sha256": "64331ac6f4673726277202e0f65d68a778a77157a2dbc48a659e10dee2b19013",
+      "rows": 8507,
+      "first_date": "1993-01-29",
+      "last_date": "2026-11-13"
+    },
+    "TLT.csv": {
+      "sha256": "9f96b3bf1a83ec6422cd5ff457c119cb21ac4be530146ee7077c0f90dc160684",
+      "rows": 6114,
+      "first_date": "2002-07-30",
+      "last_date": "2026-11-13"
+    },
+    "XLE.csv": {
+      "sha256": "7c86c3c80322030554ef8ac6e554392545450e80607a1cbd710bfb10812a80f4",
+      "rows": 7017,
+      "first_date": "1998-12-22",
+      "last_date": "2026-11-13"
+    },
+    "XLF.csv": {
+      "sha256": "3eec60259d20c1173e1f5102b802271a1fbe37f772988f8dee1fa265a1a4d88f",
+      "rows": 7017,
+      "first_date": "1998-12-22",
+      "last_date": "2026-11-13"
+    },
+    "XLK.csv": {
+      "sha256": "8ca5a93956a5aefcb4bb5de22452e21113150c56c8dd7f744a0cbc2965be706e",
+      "rows": 7017,
+      "first_date": "1998-12-22",
+      "last_date": "2026-11-13"
+    },
+    "XLU.csv": {
+      "sha256": "d3861d3065227e3e8dea7666c65bca5ad9f325986597e7b00a0619ff37967163",
+      "rows": 7017,
+      "first_date": "1998-12-22",
+      "last_date": "2026-11-13"
+    },
+    "XLV.csv": {
+      "sha256": "4f174adc0ed41f5ed48f3aa3f2c4e665e3d9802e6da2fc3468d5297e50ff6358",
+      "rows": 7017,
+      "first_date": "1998-12-22",
+      "last_date": "2026-11-13"
+    }
+  }
+}

@@ -506,6 +506,7 @@ def export(
         pooled=pooled,
         profile=profile.profile_id,
         dataset=hashlib.sha256(frame.to_csv().encode()).hexdigest(),
+        fingerprint=run_fingerprint(assets, config, model, checkpoint, mean, std),
         checkpoint=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
         # A copy without .git (e.g. a remote GPU server) gets the source commit.
         commit=os.environ.get("MARKETGPT_COMMIT")
@@ -526,6 +527,35 @@ def export(
         cases=cases,
         strategies=strategies,
         bestDecisions=best_decisions_payload,
+    )
+
+
+def run_fingerprint(assets, config, model, checkpoint, mean, std):
+    """Identity of everything a run's numbers depend on besides code and seed.
+
+    Two runs are comparable only when ``data``, ``split`` and ``label`` match;
+    ``preprocessing`` hashes the fitted tokenizer bins (Transformer) or the
+    normalizer (MLP), both learned on the training windows only.
+    """
+
+    def digest(text):
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    data = digest(
+        "".join(
+            f"{key}:{digest(assets[key]['frame'].to_csv())}\n" for key in sorted(assets)
+        )
+    )
+    if model == "Transformer":
+        import torch
+
+        state = torch.load(checkpoint, weights_only=True)["edges"]
+    else:
+        state = [float(mean), float(std)]
+    return dict(
+        data=data,
+        split=digest(config.model_dump_json()),
+        preprocessing=digest(json.dumps(state)),
     )
 
 

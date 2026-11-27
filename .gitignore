@@ -70,3 +70,11 @@ backend/data/comparisons/
 *.npz
 backend/data/studies/
 backend/data/e2e-studies-*/
+
+# Shared through the Hugging Face Hub (python -m learning.hub), not git
+backend/data/experiments/
+backend/data/models/
+backend/data/hub_index/
+backend/data/raw/yfinance.backup-*/
+backend/data/.cache/
+backend/data/leaderboard*.csv
