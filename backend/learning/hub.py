@@ -157,6 +157,16 @@ def local_folders(data: Path = DATA) -> dict[str, dict[str, str]]:
     return found
 
 
+def is_synthetic(folder: Path) -> bool:
+    """Synthetic studies are smoke tests, never shared as results."""
+    try:
+        return json.loads((folder / "config.json").read_text("utf-8")).get(
+            "source"
+        ) == "synthetic"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 # --------------------------------------------------------------------------
 # Hub access (huggingface_hub is optional and imported lazily)
 # --------------------------------------------------------------------------
@@ -217,7 +227,9 @@ def push(
         f"{kind}/{uid}"
         for kind in KINDS
         for uid, state in sorted(local[kind].items())
-        if state == "complete" and uid not in remote[kind]
+        if state == "complete"
+        and uid not in remote[kind]
+        and not is_synthetic(data / kind / uid)
     ]
     skipped = [
         f"{kind}/{uid} ({state})"
@@ -438,12 +450,8 @@ def export_results(
             continue
         if target.exists() and not force:
             continue
-        try:
-            config = json.loads((data / "studies" / uid / "config.json").read_text("utf-8"))
-        except (OSError, ValueError):
-            config = {}
-        if config.get("source") == "synthetic":
-            continue  # smoke tests, not research results
+        if is_synthetic(data / "studies" / uid):
+            continue
         rows = study_rows(data / "studies" / uid, who.get(uid, author))
         if not rows:
             continue
@@ -571,6 +579,33 @@ def pull_model(repo: str, name: str, data: Path = DATA, download: Any = None,
 # --------------------------------------------------------------------------
 
 
+def load_env(paths: tuple[Path, ...] = (BACKEND.parent / ".env", BACKEND / ".env")) -> None:
+    """Read ``KEY=value`` lines from the git-ignored ``.env`` files.
+
+    Variables already set in the environment win. ``HF_ACCESS_TOKEN`` becomes
+    ``HF_TOKEN`` (read by huggingface_hub), and ``HF_ORGANIZATION`` +
+    ``HF_DATASET`` / ``HF_MODEL`` become the repository ids.
+    """
+    for path in paths:
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.removeprefix("export ").split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+    env = os.environ
+    if env.get("HF_ACCESS_TOKEN"):
+        env.setdefault("HF_TOKEN", env["HF_ACCESS_TOKEN"])
+    org = env.get("HF_ORGANIZATION")
+    for name, target in (("HF_DATASET", "MARKETGPT_HUB_REPO"),
+                         ("HF_MODEL", "MARKETGPT_HUB_MODEL_REPO")):
+        repo = env.get(name)
+        if repo:
+            env.setdefault(target, repo if "/" in repo or not org else f"{org}/{repo}")
+
+
 def need(value: str | None, flag: str, env: str) -> str:
     if not value:
         raise HubError(f"Pass {flag} or set {env} (e.g. your-team/marketgpt-shared).")
@@ -578,6 +613,7 @@ def need(value: str | None, flag: str, env: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env()
     parser = argparse.ArgumentParser(prog="python -m learning.hub", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repo", default=os.environ.get("MARKETGPT_HUB_REPO"))

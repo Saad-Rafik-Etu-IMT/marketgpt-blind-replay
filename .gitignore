@@ -82,3 +82,8 @@ backend/data/leaderboard*.csv
 # Per-study run metrics are shared in git (python -m learning.hub export)
 !results/
 !results/*.csv
+
+# --- Secrets ---
+.env
+.env.*
+!.env.example

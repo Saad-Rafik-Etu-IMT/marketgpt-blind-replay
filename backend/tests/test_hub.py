@@ -95,6 +95,8 @@ def test_push_uploads_only_new_complete_folders(tmp_path):
     study(data, A)
     study(data, B)
     study(data, C, state="running")
+    smoke = study(data, "44444444-4444-4444-4444-444444444444")
+    write(smoke / "config.json", dict(source="synthetic"))
     (data / "studies" / "not-a-uuid").mkdir()
     api = FakeApi(remote={"studies": [A]})
     lines = []
@@ -197,6 +199,7 @@ def test_models_go_to_named_subfolders(tmp_path):
 
 
 def test_cli_requires_a_repository(monkeypatch, capsys):
+    monkeypatch.setattr(hub, "load_env", lambda: None)
     monkeypatch.delenv("MARKETGPT_HUB_REPO", raising=False)
     assert hub.main(["push"]) == 2
     assert "MARKETGPT_HUB_REPO" in capsys.readouterr().err
@@ -259,3 +262,22 @@ def test_cli_export(monkeypatch, tmp_path):
     monkeypatch.setattr(hub, "write_leaderboard", lambda: calls.append("board"))
     assert hub.main(["export", "--author", "adam"]) == 0
     assert calls == [dict(author="adam", force=False), "board"]
+
+
+def test_env_file_provides_token_and_repositories(monkeypatch, tmp_path):
+    for key in ("HF_ACCESS_TOKEN", "HF_TOKEN", "HF_ORGANIZATION", "HF_DATASET",
+                "HF_MODEL", "MARKETGPT_HUB_REPO", "MARKETGPT_HUB_MODEL_REPO"):
+        monkeypatch.setenv(key, "")  # records the original value for restore
+        monkeypatch.delenv(key)
+    env = tmp_path / ".env"
+    env.write_text(
+        "# secrets\nHF_ACCESS_TOKEN=hf_abc\nHF_ORGANIZATION=Groupe-LLM\n"
+        'HF_DATASET="marketgpt-shared"\nexport HF_MODEL=other/models\n\nnot a pair\n'
+    )
+    monkeypatch.setenv("MARKETGPT_HUB_MODEL_REPO", "kept/explicit")
+    hub.load_env((env, tmp_path / "absent.env"))
+    import os
+
+    assert os.environ["HF_TOKEN"] == "hf_abc"
+    assert os.environ["MARKETGPT_HUB_REPO"] == "Groupe-LLM/marketgpt-shared"
+    assert os.environ["MARKETGPT_HUB_MODEL_REPO"] == "kept/explicit"
