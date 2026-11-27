@@ -78,3 +78,7 @@ backend/data/hub_index/
 backend/data/raw/yfinance.backup-*/
 backend/data/.cache/
 backend/data/leaderboard*.csv
+
+# Per-study run metrics are shared in git (python -m learning.hub export)
+!results/
+!results/*.csv
