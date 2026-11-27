@@ -346,6 +346,7 @@ export function LinePlot({
   onSelect,
   candles = [],
   bands = [],
+  timeAxis = true,
 }: {
   title: string;
   series: Series[];
@@ -367,6 +368,8 @@ export function LinePlot({
     close: number;
   }[];
   bands?: { from: number; to: number; color: string; label: string }[];
+  /** False when x is not time (probability, seed, rank…): hides Earlier/Later and the time window. */
+  timeAxis?: boolean;
 }) {
   const shared = useContext(Sync);
   const group = sync ? shared : null;
@@ -427,6 +430,11 @@ export function LinePlot({
     priceRange: Range = [ymin, ymax];
   const zoomX = (factor: number, anchor = (xmin + xmax) / 2) =>
     setRange(zoomRange(range, anchor, factor, domain));
+  // Buttons that cannot move the view are disabled instead of doing nothing.
+  const edge = (domain[1] - domain[0]) * 1e-9;
+  const atStart = xmin <= domain[0] + edge;
+  const atEnd = xmax >= domain[1] - edge;
+  const fitted = atStart && atEnd && manualY === null;
   const activeCandle = hover === null ? undefined : nearest(candles, hover);
   const visibleCandles = candles.filter((c) => c.x >= xmin && c.x <= xmax);
   const x = (v: number) =>
@@ -461,30 +469,32 @@ export function LinePlot({
                 {s.name}
               </button>
             ))}
-          <label className="plot-zoom">
-            Window{" "}
-            <select
-              aria-label={`Window for ${title}`}
-              value={zoom}
-              onChange={(e) => {
-                setZoom(e.target.value);
-                setHover(null);
-                setRange(
-                  e.target.value === "full"
-                    ? null
-                    : [
-                        domain[1] -
-                          (domain[1] - domain[0]) * Number(e.target.value),
-                        domain[1],
-                      ],
-                );
-              }}
-            >
-              <option value="full">All</option>
-              <option value="0.5">Last half</option>
-              <option value="0.25">Last quarter</option>
-            </select>
-          </label>
+          {timeAxis && (
+            <label className="plot-zoom">
+              Window{" "}
+              <select
+                aria-label={`Window for ${title}`}
+                value={zoom}
+                onChange={(e) => {
+                  setZoom(e.target.value);
+                  setHover(null);
+                  setRange(
+                    e.target.value === "full"
+                      ? null
+                      : [
+                          domain[1] -
+                            (domain[1] - domain[0]) * Number(e.target.value),
+                          domain[1],
+                        ],
+                  );
+                }}
+              >
+                <option value="full">All</option>
+                <option value="0.5">Last half</option>
+                <option value="0.25">Last quarter</option>
+              </select>
+            </label>
+          )}
           <button
             className="bench-button"
             aria-label={`Zoom in ${title}`}
@@ -495,28 +505,40 @@ export function LinePlot({
           <button
             className="bench-button"
             aria-label={`Zoom out ${title}`}
+            disabled={atStart && atEnd}
             onClick={() => zoomX(1.4)}
           >
             −
           </button>
+          {timeAxis && (
+            <>
+              <button
+                className="bench-button"
+                disabled={atStart}
+                title={
+                  atStart ? "Already showing the earliest data" : undefined
+                }
+                onClick={() =>
+                  setRange(panRange(range, -(xmax - xmin) * 0.25, domain))
+                }
+              >
+                Earlier
+              </button>
+              <button
+                className="bench-button"
+                disabled={atEnd}
+                title={atEnd ? "Already showing the latest data" : undefined}
+                onClick={() =>
+                  setRange(panRange(range, (xmax - xmin) * 0.25, domain))
+                }
+              >
+                Later
+              </button>
+            </>
+          )}
           <button
             className="bench-button"
-            onClick={() =>
-              setRange(panRange(range, -(xmax - xmin) * 0.25, domain))
-            }
-          >
-            Earlier
-          </button>
-          <button
-            className="bench-button"
-            onClick={() =>
-              setRange(panRange(range, (xmax - xmin) * 0.25, domain))
-            }
-          >
-            Later
-          </button>
-          <button
-            className="bench-button"
+            disabled={fitted}
             onClick={() => {
               setRange(null);
               setZoom("full");
@@ -534,7 +556,9 @@ export function LinePlot({
             {manualY ? "Manual Y" : "Auto Y"}
           </button>
           <span className="muted chart-help">
-            Wheel zoom · drag time · Shift-wheel / Shift-drag price
+            {timeAxis
+              ? "Wheel zoom · drag time · Shift-wheel / Shift-drag price"
+              : "Wheel zoom · drag to pan"}
           </span>
           <span className="plot-hover">
             {hover !== null ? (

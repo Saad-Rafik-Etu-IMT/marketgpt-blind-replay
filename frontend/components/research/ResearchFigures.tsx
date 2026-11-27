@@ -12,7 +12,12 @@ type Run = {
   seed: number;
   f1: number;
   accuracy: number;
-  curves: { step: number; trainingLoss: number; validationLoss: number; selected?: boolean }[];
+  curves: {
+    step: number;
+    trainingLoss: number;
+    validationLoss: number;
+    selected?: boolean;
+  }[];
 };
 export function ModelFigures({
   runs,
@@ -255,6 +260,7 @@ export function ReliabilityPlot({
   return (
     <div>
       <LinePlot
+        timeAxis={false}
         title="Probability reliability diagram"
         series={[
           {

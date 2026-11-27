@@ -112,6 +112,7 @@ export function HumanEvaluation({ base }: { base: string }) {
           {summary.pairs.length > 0 ? (
             <>
               <LinePlot
+                timeAxis={false}
                 title="Paired explanation comprehension scores"
                 legend={false}
                 series={summary.pairs.map((p) => ({

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import {
+  canReplay,
   Evaluation,
   EvaluationEntry,
   laboratoryApi,
@@ -368,6 +369,7 @@ function EvaluationFigures({ entry: e }: { entry: EvaluationEntry }) {
   return (
     <>
       <LinePlot
+        timeAxis={false}
         title="Model versus statistical baselines · lower is better"
         xLabel="Candidate"
         yLabel={e.loss}
@@ -429,6 +431,7 @@ function EvaluationFigures({ entry: e }: { entry: EvaluationEntry }) {
         </summary>
         <div className="lab-two">
           <LinePlot
+            timeAxis={false}
             title="Seed variability"
             xLabel="Seed"
             yLabel={e.loss}
@@ -447,6 +450,7 @@ function EvaluationFigures({ entry: e }: { entry: EvaluationEntry }) {
           />
           {e.calibration && (
             <LinePlot
+              timeAxis={false}
               title="Probability reliability"
               xLabel="Predicted probability"
               yLabel="Observed frequency"
@@ -477,6 +481,7 @@ function EvaluationFigures({ entry: e }: { entry: EvaluationEntry }) {
         {e.curves?.roc.length ? (
           <div className="lab-two">
             <LinePlot
+              timeAxis={false}
               title="ROC curve"
               xLabel="False positive rate"
               yLabel="True positive rate"
@@ -498,6 +503,7 @@ function EvaluationFigures({ entry: e }: { entry: EvaluationEntry }) {
               ]}
             />
             <LinePlot
+              timeAxis={false}
               title="Precision-recall curve"
               xLabel="Recall"
               yLabel="Precision"
@@ -534,6 +540,7 @@ function EvaluationFigures({ entry: e }: { entry: EvaluationEntry }) {
         <summary>Robustness · market conditions and transaction costs</summary>
         {Object.entries(e.regimes).map(([kind, rows]) => (
           <LinePlot
+            timeAxis={false}
             key={kind}
             title={`Regime loss · ${humanLabel(kind)}`}
             xLabel="Regime"
@@ -564,6 +571,7 @@ function EvaluationFigures({ entry: e }: { entry: EvaluationEntry }) {
         {e.cost_sensitivity?.length ? (
           <>
             <LinePlot
+              timeAxis={false}
               title="Transaction cost sensitivity · simplified return proxy"
               xLabel="Cost per position change (bps)"
               yLabel="Equal-weight cumulative log return"
@@ -722,6 +730,7 @@ function Importance({ entry }: { entry: EvaluationEntry }) {
       ) : (
         <>
           <LinePlot
+            timeAxis={false}
             title="Feature sensitivity · change in loss"
             xLabel="Rank (features below)"
             yLabel="Loss increase"
@@ -796,6 +805,7 @@ export function ReplayView({
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
+  const replayable = canReplay(runs.find((r) => r.key === run));
   const [speed, setSpeed] = useState(1);
   const [pauseDisagreement, setPauseDisagreement] = useState(true);
   const [bookmarks, setBookmarks] = useState<{ bar: number; note: string }[]>(
@@ -1029,7 +1039,12 @@ export function ReplayView({
         </div>
         <button
           className="bench-button primary-action"
-          disabled={!run || busy}
+          disabled={!run || busy || !replayable}
+          title={
+            replayable
+              ? undefined
+              : "This run predicts returns, not up/down direction"
+          }
           onClick={() => void generate()}
         >
           {busy
@@ -1045,13 +1060,24 @@ export function ReplayView({
         ledger as the original cockpit.
       </p>
       {!run && <p>Train and select a completed run first.</p>}
-      {onOpponent && run && (
+      {run && !replayable && (
+        <p className="bench-notice" role="status">
+          This run predicts future returns, not an up/down direction, so it
+          cannot drive the broker replay. Select a campaign trained with the{" "}
+          <strong>binary direction</strong> target (for example{" "}
+          <em>Synthetic positive control</em>), or train one from the Training
+          tab.
+        </p>
+      )}
+      {onOpponent && run && replayable && (
         <label className="lab-field">
           Compare an additional completed run
           <select value={opponent} onChange={(e) => onOpponent(e.target.value)}>
             <option value="">No additional model</option>
             {runs
-              .filter((r) => r.state === "complete" && r.key !== run)
+              .filter(
+                (r) => r.state === "complete" && r.key !== run && canReplay(r),
+              )
               .map((r) => (
                 <option key={r.key} value={r.key}>
                   {runLabel(r)}

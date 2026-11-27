@@ -65,10 +65,14 @@
 .bench-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .bench-button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
 .bench-button:hover { background: var(--raised); }
-.bench-button:disabled { cursor: wait; opacity: .6; }
+.bench-button:disabled { cursor: not-allowed; opacity: .45; }
+.bench-button:disabled:hover { background: var(--panel); }
+.bench-button[aria-busy="true"] { cursor: progress; }
 .bench-button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
-.import-control { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
-.import-control input { max-width: 240px; min-width: 0; font-size: 11px; }
+.import-control { position: relative; cursor: pointer; }
+.import-control:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.import-control.is-disabled { cursor: not-allowed; opacity: .45; }
+.visually-hidden-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .bench-main { padding: 18px 28px; max-width: 1580px; margin: auto; }
 .bench-notice, .bench-error { padding: 12px 18px; margin: 16px 36px 0; border-radius: 6px; background: var(--notice); color: var(--notice-fg); font-size: 13px; overflow-wrap: anywhere; }
 .bench-error { background: var(--error); color: var(--error-fg); }
@@ -466,3 +470,6 @@
   .presentation-footer { justify-content:space-between; }
   .presentation-dots { order:3; width:100%; justify-content:center; }
 }
+.jury-header { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; margin-bottom: 16px; }
+.jury-header p { max-width: 60ch; margin-top: 4px; }
+.jury-header h1 { margin-bottom: 0; }

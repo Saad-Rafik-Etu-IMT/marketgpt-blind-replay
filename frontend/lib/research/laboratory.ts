@@ -131,6 +131,7 @@ export type Epoch = {
 export type Run = {
   key: string;
   state: string;
+  targets?: string[];
   feature_profile?: string;
   preset?: string;
   seed?: number;
@@ -301,3 +302,8 @@ export const numberText = (value: unknown, digits = 4) =>
     ? value.toLocaleString("en-US", { maximumFractionDigits: digits })
     : "—";
 export const labelText = (value: string) => value.replaceAll("_", " ");
+
+/** Only binary-direction models can drive the broker replay (backend replay.TARGET). */
+export const REPLAY_TARGET = "direction_binary_v1";
+export const canReplay = (run?: Pick<Run, "targets">) =>
+  !run?.targets || run.targets.includes(REPLAY_TARGET);

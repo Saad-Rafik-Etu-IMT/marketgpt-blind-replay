@@ -83,6 +83,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [stacked, setStacked] = useState(false);
   const [split, setSplit] = useState(50);
   const [command, setCommand] = useState("");
+  const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const commandDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     try {
@@ -157,7 +158,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (pathname === "/jury")
     return (
       <main className="bench-main jury-main">
-        <h1>Jury session</h1>
+        <header className="jury-header">
+          <div>
+            <h1>Jury session</h1>
+            <p className="muted">
+              Draw a hidden market window, vote on the next move, then see the
+              answer. Tickers, dates and price levels stay hidden.
+            </p>
+          </div>
+          <Link className="bench-button" href="/studies">
+            Exit jury session
+          </Link>
+        </header>
         {children}
       </main>
     );
@@ -360,10 +372,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(window.location.href);
-                } catch {}
+                  setCopied("ok");
+                } catch {
+                  setCopied("failed");
+                }
+                window.setTimeout(() => setCopied(null), 2500);
               }}
             >
-              Copy workspace link
+              {copied === "ok"
+                ? "Link copied ✓"
+                : copied === "failed"
+                  ? "Copy failed — use the address bar"
+                  : "Copy workspace link"}
             </button>
           </div>
         )}
@@ -427,9 +447,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 Load synthetic demo
               </button>
-              <label className="import-control">
-                Import research JSON
+              <label
+                className={`bench-button import-control${ready ? "" : " is-disabled"}`}
+              >
+                Import research JSON…
                 <input
+                  className="visually-hidden-input"
                   disabled={!ready}
                   aria-label="Import research JSON"
                   type="file"

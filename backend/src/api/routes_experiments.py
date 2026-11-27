@@ -417,6 +417,7 @@ def _summary(report: dict[str, Any]) -> dict[str, Any]:
         "feature_profile",
         "preset",
         "seed",
+        "targets",
         "parameter_count",
         "best_epoch",
         "epochs_run",

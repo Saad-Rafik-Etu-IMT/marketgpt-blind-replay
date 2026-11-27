@@ -404,6 +404,7 @@ export function PredictionExplorer({
                   </button>
                 </div>
                 <LinePlot
+                  timeAxis={false}
                   title="Predicted positive-class probability histogram"
                   xLabel="Probability"
                   yLabel="Count"
@@ -635,6 +636,7 @@ export function PredictionExplorer({
                           <summary>Measured MLP neuron activations</summary>
                           {detail.data.activations.map((l) => (
                             <LinePlot
+                              timeAxis={false}
                               key={l.layer}
                               title={`Layer ${l.layer} · first ${l.values.length} of ${l.width} activations`}
                               xLabel="Neuron"

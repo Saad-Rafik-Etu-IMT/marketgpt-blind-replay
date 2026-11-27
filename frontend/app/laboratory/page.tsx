@@ -55,6 +55,7 @@ export default function Laboratory() {
     params.get("part") === "validation" ? "validation" : "inner_validation";
   const entry = params.get("entry");
   const [error, setError] = useState("");
+  const [queueNotice, setQueueNotice] = useState("");
   const catalogue = useQuery({
     queryKey: ["lab-catalog"],
     queryFn: () => laboratoryApi<Catalogue>("/catalog"),
@@ -158,7 +159,15 @@ export default function Laboratory() {
   }
   async function dispatch() {
     try {
-      await laboratoryApi("/queue/dispatch", {});
+      const started = await laboratoryApi<{ id: string | null }>(
+        "/queue/dispatch",
+        {},
+      );
+      setQueueNotice(
+        started?.id
+          ? "Started the next waiting campaign."
+          : "No campaign is waiting in the queue.",
+      );
       refresh();
     } catch (e) {
       setError(String(e));
@@ -296,7 +305,12 @@ export default function Laboratory() {
                 onOpen={() => navigate("Evaluation")}
               />
             )}
-            {!result && (
+            {!result && (inventory.isLoading || evidence.isLoading) && (
+              <p className="muted" role="status">
+                Loading evaluation evidence…
+              </p>
+            )}
+            {!result && !inventory.isLoading && !evidence.isLoading && (
               <p className="muted">
                 No matching evaluation evidence yet. Train a campaign and
                 generate its development report to see the first finding here.
@@ -305,7 +319,7 @@ export default function Laboratory() {
             <div className="metric-strip">
               <div>
                 <span>Saved campaigns</span>
-                <strong>{inventory.data?.length ?? 0}</strong>
+                <strong>{inventory.data?.length ?? "—"}</strong>
               </div>
               <div>
                 <span>Available feature profiles</span>
@@ -351,7 +365,16 @@ export default function Laboratory() {
                 Dispatch waiting queue
               </button>
             </div>
-            {!inventory.data?.length ? (
+            {queueNotice && (
+              <p className="muted" role="status">
+                {queueNotice}
+              </p>
+            )}
+            {inventory.isLoading ? (
+              <p className="muted" role="status">
+                Loading campaigns…
+              </p>
+            ) : !inventory.data?.length ? (
               <p className="muted">
                 No campaigns yet. Start with a synthetic positive or negative
                 control to verify the pipeline.
