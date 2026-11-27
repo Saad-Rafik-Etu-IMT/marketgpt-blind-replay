@@ -69,4 +69,5 @@ checkpoints/
 backend/data/comparisons/
 *.npz
 backend/data/studies/
+backend/data/llm/
 backend/data/e2e-studies-*/

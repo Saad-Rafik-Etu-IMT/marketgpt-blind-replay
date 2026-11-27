@@ -176,6 +176,7 @@ Placeholder links below are evidence of reserved locations, **not implementation
 | T5 Configurable MLP | Extension | ✅ T5 done | AI-assisted, authorized 2026-11-20 | [MLP package](backend/src/ai/mlp), [doc](docs/mlp.md), [tests incl. parity with W1 training and deep_mlp gradients](backend/tests/test_mlp.py); multi-head, AdamW/SGD, early stopping, safe checkpoints; first single-seed run: no preset beats the constant on inner-validation log loss; `learning/mlp` unchanged |
 | T6 Experiment orchestration | Extension | ✅ T6 done | AI-assisted, authorized 2026-11-20 | [Experiments package](backend/src/experiments), [API](backend/src/api/routes_experiments.py), [doc](docs/experiments.md), [tests](backend/tests/test_experiments.py); development/research/confirmation profiles, bounded grids, cost estimate, cancel/resume, validation-read ledger; `/api/studies` unchanged; no cockpit page yet (T9) |
 | T7 Scientific evaluation | Extension | ✅ T7 done | AI-assisted, authorized 2026-11-20 | [Evaluation package](backend/src/evaluation), [doc](docs/evaluation.md), [tests](backend/tests/test_evaluation.py); baselines per target family, paired date-block bootstrap with verdicts, seed ensemble, regimes, calibration, feature importance, ablation vs `returns_only_v1`, simplified trading simulation; test part never built |
+| L1 LLM facts and dataset | Extension | ✅ L1 done | AI-assisted, authorized 2026-11-20 | [LLM package](backend/src/llm), [doc](docs/llm.md), [tests](backend/tests/test_llm_dataset.py); anonymous point-in-time fact sheets, decision-and-argument answer format, teacher (MLP + occlusion) and outcome targets, validator; Llama 3 8B Instruct fine-tuning in L2 |
 
 ## Audit 2026-11-17: verified state and gaps
 
@@ -961,6 +962,7 @@ npm exec --yes --package=node@20 -- node node_modules\playwright\cli.js test
 - [Configurable MLP](docs/mlp.md)
 - [Experiments](docs/experiments.md)
 - [Evaluation](docs/evaluation.md)
+- [Decision-and-argument LLM](docs/llm.md)
 - [CI configuration](.github/workflows/ci.yml)
 
 📋 Planned documentation, not existing files: licensed data/split protocol,
