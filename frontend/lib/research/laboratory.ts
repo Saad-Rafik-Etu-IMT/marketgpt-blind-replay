@@ -25,7 +25,7 @@ export async function laboratoryApi<T>(path = "", body?: unknown): Promise<T> {
 }
 
 export type Search = {
-  method: "random" | "grid";
+  method: "random" | "grid" | "successive_halving" | "bayesian";
   budget: number;
   seed?: number;
   learning_rates?: number[];

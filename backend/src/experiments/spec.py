@@ -107,7 +107,7 @@ class SearchSpec(BaseModel):
     """Bounded, deterministic configuration search; no validation-set feedback."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    method: Literal["grid", "random"] = "random"
+    method: Literal["grid", "random", "successive_halving", "bayesian"] = "random"
     budget: int = Field(default=4, ge=1, le=60)
     seed: int = Field(default=0, ge=0, le=2**31 - 1)
     learning_rates: tuple[float, ...] = Field(
@@ -243,6 +243,19 @@ class ExperimentSpec(BaseModel):
                 )
             if any(s < 0 or s > 2**31 - 1 for s in self.seeds):
                 raise ValueError("seed outside 0 .. 2^31 - 1")
+        if self.search and self.search.method in {"successive_halving", "bayesian"}:
+            if self.fold_count:
+                raise ValueError(
+                    "Adaptive screening requires a separate outer confirmation campaign"
+                )
+            if (
+                len(self.candidates()) < 2
+                or min(self.train_config(key, 0).epochs for key in self.candidates())
+                < 3
+            ):
+                raise ValueError(
+                    "Adaptive screening needs at least two candidates and three epochs"
+                )
         if len(self.runs()) > MAX_RUNS:
             raise ValueError(
                 f"{len(self.runs())} runs exceed the limit of {MAX_RUNS}; split the grid"
@@ -296,7 +309,7 @@ class ExperimentSpec(BaseModel):
                 "grid exceeds search budget; choose random or narrow ranges"
             )
         indexes = list(range(len(grid)))
-        if search.method == "random":
+        if search.method != "grid":
             indexes = sorted(
                 random.Random(search.seed).sample(
                     indexes, min(search.budget, len(indexes))

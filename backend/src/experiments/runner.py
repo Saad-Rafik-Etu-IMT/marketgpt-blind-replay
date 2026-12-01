@@ -55,6 +55,7 @@ from src.datasets.manifest import clean_revision, frame_fingerprint, read_manife
 from src.experiments.contracts import target_contract
 from src.experiments.locking import writer_lock
 from src.experiments.models import load_run_model, register_transformer, train_reference
+from src.experiments.search import ADAPTIVE, screen
 from src.experiments.sources import load_frames
 from src.experiments.spec import TRANSFORMERS, ExperimentSpec, Run
 from src.features import DEFAULT_REGISTRY, get_profile
@@ -535,7 +536,7 @@ class Runner:
         try:
             frames = load_frames(self.spec.sources, self.data_dir)
             self.verify_data(frames)
-            cached_profile, datasets = None, []
+            cached_profile, datasets, finalists = None, [], None
             for run in runs:
                 self._check()
                 if run.key in completed:
@@ -545,7 +546,31 @@ class Runner:
                         message=f"Building datasets for {run.feature_profile}"
                     )
                     datasets = self._datasets(frames, run.feature_profile)
+                    if self.spec.search and self.spec.search.method in ADAPTIVE:
+                        finalists = screen(
+                            self.spec,
+                            run.feature_profile,
+                            TrainingData.from_datasets(datasets),
+                            self.folder,
+                            self._check,
+                            self._write_status,
+                        )
                     cached_profile = run.feature_profile
+                if finalists is not None and run.preset not in finalists:
+                    write_json(
+                        self.folder / "runs" / f"{run.key}.json",
+                        {
+                            "key": run.key,
+                            "state": "pruned",
+                            "preset": run.preset,
+                            "seed": run.seed,
+                            "feature_profile": run.feature_profile,
+                            "spec_fingerprint": self.fingerprint,
+                            "reason": "bounded inner-selection search",
+                        },
+                    )
+                    self._write_status(done=self.status["done"] + 1)
+                    continue
                 self._write_status(
                     message=f"Training {run.key}", current={"run": run.key}
                 )

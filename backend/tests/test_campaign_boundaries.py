@@ -101,3 +101,30 @@ def test_recovery_checks_weight_content_and_serializes_ledger(tmp_path):
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(lambda i: runner.record_validation_read(str(i), None), range(12)))
     assert len(read_json(folder.parent / "validation_reads.json")["reads"]) == 12
+
+
+@pytest.mark.parametrize("method", ["bayesian", "successive_halving"])
+def test_adaptive_campaign_keeps_pilot_history_and_only_registers_finalists(
+    tmp_path, method
+):
+    from src.experiments import ExperimentSpec, Runner, write_spec
+    from src.services.study_artifacts import read_json
+
+    spec = ExperimentSpec(
+        name="bounded",
+        presets=("small",),
+        epochs=3,
+        search={"method": method, "budget": 4},
+    )
+    folder = tmp_path / "experiments" / "bounded"
+    write_spec(folder, spec)
+    assert Runner(folder, tmp_path).run()["state"] == "complete"
+    history = folder / "search" / "returns_only_v1.json"
+    frozen = history.read_bytes()
+    record = read_json(history)
+    assert len(record["scores"]) == (4 if method == "successive_halving" else 2)
+    assert len(record["finalists"]) == (2 if method == "successive_halving" else 1)
+    assert len(list((folder / "checkpoints").glob("*.npz"))) == len(record["finalists"])
+    assert not (tmp_path / "experiments" / "validation_reads.json").exists()
+    assert Runner(folder, tmp_path).run()["state"] == "complete"
+    assert frozen == history.read_bytes()

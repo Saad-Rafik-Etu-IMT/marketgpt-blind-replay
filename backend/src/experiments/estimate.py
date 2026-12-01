@@ -45,6 +45,9 @@ def estimate(spec: ExperimentSpec, rows_per_source: dict[str, int]) -> dict[str,
             * (1 + folds)
             * (16 if run.preset in TRANSFORMERS else 1)
         )
+        # Conservative admission bound includes every full fit plus its pilot.
+        if spec.search and spec.search.method in {"successive_halving", "bayesian"}:
+            ops *= 1 + max(1, epochs // 3) / epochs
         total_ops += ops
         runs.append(
             {"key": run.key, "inputs": columns, "parameters": params, "epochs": epochs}

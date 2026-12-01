@@ -427,13 +427,15 @@ export function CampaignForm({
                         e.target.value === "none"
                           ? null
                           : {
-                              method: e.target.value as "random" | "grid",
+                              method: e.target.value as "random" | "grid" | "successive_halving" | "bayesian",
                               budget: 3,
                             },
                     })
                   }
                 >
                   <option value="none">Preset comparison</option>
+                  <option value="successive_halving">Successive halving (two stages)</option>
+                  <option value="bayesian">Bayesian search (finite pool)</option>
                   <option value="random">Bounded random search</option>
                   <option value="grid">Bounded grid</option>
                 </select>
