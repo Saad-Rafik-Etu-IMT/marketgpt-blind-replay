@@ -258,7 +258,15 @@ def test_prospective_holdout_once_on_generated_fixture(tmp_path, monkeypatch):
     frame = synthetic_frames()["SYN_A"]
     frame.to_csv(raw / "AAA.csv")
     folder = tmp_path / "experiments" / str(uuid4())
-    write_spec(folder, ExperimentSpec(name="fixture only", sources=("AAA",), epochs=1))
+    write_spec(
+        folder,
+        ExperimentSpec(
+            name="fixture only",
+            sources=("AAA",),
+            epochs=1,
+            presets=("w1_baseline", "small"),
+        ),
+    )
     assert run_folder(folder, tmp_path)["state"] == "complete"
     start = date.today() + timedelta(days=1)
     end = start + timedelta(days=90)
@@ -270,6 +278,7 @@ def test_prospective_holdout_once_on_generated_fixture(tmp_path, monkeypatch):
         end,
         list(pd.bdate_range(start, end).date),
         "Fixture hypothesis",
+        ("returns_only_v1__small__s0",),
     )
 
     # This is newly generated fixture data, never the repository's sealed data.
@@ -287,6 +296,12 @@ def test_prospective_holdout_once_on_generated_fixture(tmp_path, monkeypatch):
 
     monkeypatch.setattr(holdout, "date", AfterPeriod)
     result = evaluate(folder, tmp_path, plan["authorization_id"])
+    assert (
+        "difference_vs_primary"
+        in result["paired_candidates"]["returns_only_v1__small__s0"][
+            "direction_binary_v1"
+        ]
+    )
     assert result["metrics"]["direction_binary_v1"]["rows"] > 0
     with pytest.raises(FileExistsError):
         evaluate(folder, tmp_path, plan["authorization_id"])

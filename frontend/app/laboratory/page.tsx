@@ -404,7 +404,7 @@ export default function Laboratory() {
           {id && (
             <details className="bench-panel">
               <summary>Protected final evaluation protocol</summary>
-              <Holdout key={id} id={id} run={selectedRun} />
+              <Holdout key={id + selectedRun} id={id} run={selectedRun} alternatives={(runs.data ?? []).filter(r => r.state === "complete" && r.feature_profile === runRecord?.feature_profile && r.key !== selectedRun).map(r => r.key)} />
             </details>
           )}
           {id && (
@@ -958,7 +958,7 @@ function DataView({
   );
 }
 
-function Holdout({ id, run }: { id: string; run: string }) {
+function Holdout({ id, run, alternatives }: { id: string; run: string; alternatives: string[] }) {
   const [start, setStart] = useState(""),
     [end, setEnd] = useState(""),
     [error, setError] = useState("");
@@ -976,12 +976,13 @@ function Holdout({ id, run }: { id: string; run: string }) {
         result_available: boolean;
       }>(`/${id}/holdout`),
   });
+  const [comparators, setComparators] = useState<string[]>([]);
   const [hypothesis, setHypothesis] = useState("");
   const [sessions, setSessions] = useState("");
   async function freeze() {
     setError("");
     try {
-      await laboratoryApi(`/${id}/holdout/lock`, { key: run, start, end, hypothesis, sessions: sessions.trim().split(/[\s,]+/) });
+      await laboratoryApi(`/${id}/holdout/lock`, { key: run, start, end, hypothesis, comparators, sessions: sessions.trim().split(/[\s,]+/) });
       await query.refetch();
     } catch (e) {
       setError(String(e));
@@ -1034,6 +1035,8 @@ function Holdout({ id, run }: { id: string; run: string }) {
               onChange={(e) => setEnd(e.target.value)}
             />
           </label>
+          {alternatives.length > 0 && <label>Paired comparators (optional, up to three)
+            <select multiple value={comparators} onChange={e => setComparators(Array.from(e.target.selectedOptions, opt => opt.value).slice(0,3))}>{alternatives.map(k => <option key={k}>{k}</option>)}</select></label>}
           <label>Primary hypothesis<input maxLength={500} value={hypothesis} onChange={e => setHypothesis(e.target.value)} /></label>
           <label>Expected trading sessions (ISO dates, separated by commas)<textarea value={sessions} onChange={e => setSessions(e.target.value)} /></label>
           <button

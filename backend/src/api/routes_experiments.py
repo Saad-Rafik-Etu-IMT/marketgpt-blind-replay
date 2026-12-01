@@ -591,6 +591,7 @@ def replay_explanation(
 
 
 class HoldoutPlan(BaseModel):
+    comparators: tuple[str, ...] = ()
     sessions: list[date]
     hypothesis: str
     key: str
@@ -605,7 +606,7 @@ def lock_holdout(experiment: UUID, plan: HoldoutPlan) -> dict[str, Any]:
             raise HTTPException(409, "Wait until the worker finishes")
         try:
             return freeze(
-                folder_of(experiment), data_dir(), plan.key, plan.start, plan.end, plan.sessions, plan.hypothesis
+                folder_of(experiment), data_dir(), plan.key, plan.start, plan.end, plan.sessions, plan.hypothesis, plan.comparators
             )
         except (ValueError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc

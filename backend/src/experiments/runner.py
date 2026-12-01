@@ -41,6 +41,7 @@ import numpy as np
 import pandas as pd
 
 from src.ai.mlp import MLP, TrainingData, TrainingDivergedError, save, train
+from src.ai.mlp.continuation import EpochStore
 from src.data.split import SplitConfig, load_split_config
 from src.datasets import (
     Dataset,
@@ -153,18 +154,26 @@ class Runner:
             )
         self.started = time.monotonic()
         self.revision = None
+        self.previous_runtime = 0.0
         self.status: dict[str, Any] = {}
 
     # ------------------------------------------------------------- status
     def _write_status(self, **changes: Any) -> None:
-        self.status.update(changes, updated_at=_now())
+        self.status.update(
+            changes,
+            updated_at=_now(),
+            runtime_seconds=self.previous_runtime + time.monotonic() - self.started,
+        )
         write_json(self.folder / "status.json", _finite(self.status))
 
     def _check(self) -> None:
         if (self.folder / "cancel").exists():
             raise CancelledError("cancelled by request")
         limit = self.spec.max_minutes
-        if limit is not None and time.monotonic() - self.started > 60 * limit:
+        if (
+            limit is not None
+            and self.previous_runtime + time.monotonic() - self.started > 60 * limit
+        ):
             raise TimeBudgetError(f"time budget of {limit} minutes exceeded")
 
     # ------------------------------------------------------------ datasets
@@ -420,7 +429,23 @@ class Runner:
         else:
             mlp_architecture = self.spec.architecture(run.preset)
             model = MLP(data.x_train.shape[1], mlp_architecture, seed=run.seed)
-            result = train(model, data, config, on_epoch=progress)
+            continuation = None
+            if self.revision:
+                identity = "|".join(
+                    [
+                        self.revision,
+                        self.fingerprint,
+                        run.key,
+                        np.__version__,
+                        *(d.fingerprint for d in datasets),
+                    ]
+                )
+                continuation = EpochStore(
+                    self.folder / "continuation" / f"{run.key}.npz", identity
+                )
+            result = train(
+                model, data, config, on_epoch=progress, continuation=continuation
+            )
             architecture = mlp_architecture.model_dump(mode="json")
             device = "cpu"
         report: dict[str, Any] = {
@@ -523,6 +548,9 @@ class Runner:
         runs = self.spec.runs()
         (self.folder / "runs").mkdir(exist_ok=True)
         completed = {r.key for r in runs if self._completed(r)}
+        self.previous_runtime = float(
+            read_json(self.folder / "status.json").get("runtime_seconds", 0)
+        )
         self.status = {
             "state": "running",
             "message": "Loading data",
@@ -593,6 +621,10 @@ class Runner:
                     }
                     self.status["failed"].append(run.key)
                 write_json(self.folder / "runs" / f"{run.key}.json", _finite(report))
+                if report["state"] == "complete":
+                    (self.folder / "continuation" / f"{run.key}.npz").unlink(
+                        missing_ok=True
+                    )
                 self._write_status(done=self.status["done"] + 1)
             state = "complete_with_failures" if self.status["failed"] else "complete"
             self._write_status(state=state, message="Ready", current=None)

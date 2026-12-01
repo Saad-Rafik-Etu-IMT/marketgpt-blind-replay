@@ -128,3 +128,30 @@ def test_adaptive_campaign_keeps_pilot_history_and_only_registers_finalists(
     assert not (tmp_path / "experiments" / "validation_reads.json").exists()
     assert Runner(folder, tmp_path).run()["state"] == "complete"
     assert frozen == history.read_bytes()
+
+
+def test_interrupted_mlp_resumes_exactly(tmp_path):
+    from src.ai.mlp import MLP, TrainingData, preset, train
+    from src.ai.mlp.continuation import EpochStore
+
+    rng = np.random.default_rng(7)
+    x = rng.normal(size=(90, 8))
+    y = (x[:, 0] > 0).astype(int)
+    target = "direction_binary_v1"
+    data = TrainingData(x[:60], {target: y[:60]}, x[60:], {target: y[60:]})
+    arch, cfg = preset("small", (target,))
+    cfg = cfg.model_copy(update={"epochs": 5, "batch_size": 8, "seed": 42})
+    baseline = train(MLP(8, arch, seed=42), data, cfg)
+    store = EpochStore(tmp_path / "epoch.npz", "fixture")
+
+    def interrupt(row):
+        if row["epoch"] == 2:
+            raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        train(MLP(8, arch, seed=42), data, cfg, on_epoch=interrupt, continuation=store)
+    resumed = train(MLP(8, arch, seed=42), data, cfg, continuation=store)
+    assert resumed.history == baseline.history
+    assert resumed.steps == baseline.steps
+    for name in resumed.params:
+        np.testing.assert_array_equal(resumed.params[name], baseline.params[name])
