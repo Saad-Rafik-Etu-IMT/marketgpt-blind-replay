@@ -195,3 +195,29 @@ def read_manifest(path: Path) -> dict[str, object]:
     ):
         raise ManifestError("manifest content does not match its fingerprint")
     return manifest
+
+
+def clean_revision():
+    revision = code_revision()
+    if (
+        revision == "unknown"
+        or subprocess.check_output(
+            [
+                "git",
+                "status",
+                "--porcelain",
+                "--untracked-files=normal",
+                "--",
+                "src",
+                "learning",
+                "config",
+                "pyproject.toml",
+                "requirements.lock",
+            ],
+            cwd=BACKEND_DIR,
+            text=True,
+            timeout=5,
+        ).strip()
+    ):
+        raise ValueError("A clean, identifiable backend revision is required")
+    return revision

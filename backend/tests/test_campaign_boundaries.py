@@ -75,3 +75,29 @@ def test_registered_timing_distinguishes_overnight_signal():
     assert close.raw(bars)[0, 0] == pytest.approx(np.log(130 / 100))
     assert target_contract(executed)["future_bars_required"] == 2
     assert target_contract(close)["broker_policy"] is None
+
+
+def test_recovery_checks_weight_content_and_serializes_ledger(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from src.experiments import ExperimentSpec, Runner, write_spec
+    from src.experiments.locking import writer_lock
+    from src.services.study_artifacts import read_json
+
+    folder = tmp_path / "experiments" / "example"
+    write_spec(folder, ExperimentSpec(name="recovery", epochs=1))
+    runner = Runner(folder, tmp_path)
+    with writer_lock(folder / "worker.sqlite3"), pytest.raises(BlockingIOError):
+        runner.run()
+    assert runner.run()["state"] == "complete"
+    run = runner.spec.runs()[0]
+    path = folder / "checkpoints" / (run.key + ".npz")
+    original = path.read_bytes()
+    path.write_bytes(b"truncated")
+    assert not runner._completed(run)
+    assert runner.run()["state"] == "complete"
+    assert runner._completed(run)
+    assert path.read_bytes() == original
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda i: runner.record_validation_read(str(i), None), range(12)))
+    assert len(read_json(folder.parent / "validation_reads.json")["reads"]) == 12

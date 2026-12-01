@@ -131,3 +131,25 @@ def load_registered(path: Path, expected_columns=None):
         target_states={TARGET: manifest["targets"][TARGET]["state"]},
         manifest=manifest,
     )
+
+
+def load_run_model(folder: Path, report: dict, expected_columns=None):
+    """Bind the checkpoint to its run before exposing decisions or sending it to replay."""
+    path = folder / "checkpoints" / report["key"]
+    if report["checkpoint"] != f"checkpoints/{report['key']}":
+        raise ValueError("Unexpected checkpoint location")
+    expected = report.get("checkpoint_sha256")
+    if (
+        expected
+        and hashlib.sha256(path.with_suffix(".json").read_bytes()).hexdigest()
+        != expected
+    ):
+        raise ValueError("Checkpoint manifest differs from the completed run")
+    loaded = load_registered(path, expected_columns)
+    first = report["targets"][0]
+    if (
+        loaded.manifest["dataset_fingerprint"] != report["dataset_fingerprints"][first]
+        or loaded.manifest["training"] != report["training"]
+    ):
+        raise ValueError("Checkpoint identity differs from run metadata")
+    return loaded

@@ -47,8 +47,13 @@ def main(argv: list[str]) -> int:
                     "evaluation_error": str(exc),
                 },
             )
+    final = read_json(folder / "status.json")
     print(f"{folder.name}: {status['state']} ({status['done']}/{status['total']})")
-    return 0
+    return (
+        0
+        if final["state"] == "complete" and final.get("evaluation_state") != "failed"
+        else 1
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover - exercised through the API subprocess

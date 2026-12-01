@@ -28,6 +28,7 @@ from src.config import BACKEND_DIR, get_settings
 from src.data.pipeline import DataPipelineError
 from src.data.split import load_split_config
 from src.datasets import ContextRule, ScalerKind
+from src.datasets.manifest import clean_revision
 from src.evaluation import EvaluationError, evaluate_experiment, read_evaluation
 from src.evaluation.inspection import inspect_prediction, prediction_cases
 from src.experiments import (
@@ -35,6 +36,7 @@ from src.experiments import (
     MAX_RUNS,
     SYNTHETIC,
     ExperimentSpec,
+    Runner,
     SourceError,
     estimate,
     health,
@@ -319,6 +321,10 @@ def dispatch() -> dict[str, Any]:
 
 @router.post("", status_code=202)
 def create(spec: ExperimentSpec, enqueue: bool = False) -> dict[str, Any]:
+    return _submit(spec, enqueue)
+
+
+def _submit(spec, enqueue, data_lock=None, parent=None):
     if set(spec.presets) & TRANSFORMERS.keys() and find_spec("torch") is None:
         raise HTTPException(
             422, "Install optional PyTorch to enable Transformer campaigns"
@@ -334,6 +340,9 @@ def create(spec: ExperimentSpec, enqueue: bool = False) -> dict[str, Any]:
             raise HTTPException(409, "An experiment is already running")
         folder = root() / str(uuid4())
         write_spec(folder, spec)
+        if data_lock is not None:
+            write_json(folder / "data_lock.json", data_lock)
+            write_json(folder / "reproduction.json", {"source": parent})
         try:
             if not _running():
                 _launch(folder)
@@ -393,7 +402,9 @@ def resume(experiment: UUID, enqueue: bool = False) -> dict[str, Any]:
         if _running() and (not enqueue or active_id == folder.name):
             raise HTTPException(409, "An experiment is already running")
         if _status(folder).get("state") == "complete":
-            raise HTTPException(409, "Experiment already complete")
+            verifier = Runner(folder, data_dir())
+            if all(verifier._completed(r) for r in verifier.spec.runs()):
+                raise HTTPException(409, "Experiment already complete")
         (folder / "cancel").unlink(missing_ok=True)
         write_json(
             folder / "status.json",
@@ -444,6 +455,24 @@ def _summary(report: dict[str, Any]) -> dict[str, Any]:
 @router.get("/{experiment}/runs")
 def runs(experiment: UUID) -> list[dict[str, Any]]:
     return [_summary(r) for r in _reports(folder_of(experiment))]
+
+
+@router.post("/{experiment}/reproduce", status_code=202)
+def reproduce(experiment: UUID) -> dict:
+    folder = folder_of(experiment)
+    runner = Runner(folder, data_dir())
+    reports = _reports(folder)
+    try:
+        revision = clean_revision()
+        if (len(reports) != len(runner.spec.runs()) or
+                any(r.get("state") != "complete" or r.get("clean_revision") != revision for r in reports)):
+            raise ValueError("Exact reproduction requires a completed campaign on its recorded clean revision")
+        if not (folder / "data_lock.json").exists():
+            raise ValueError("Missing original data lock")
+        runner.verify_data(load_frames(runner.spec.sources, data_dir()))
+    except (ValueError, OSError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return _submit(runner.spec, True, read_json(folder / "data_lock.json"), folder.name)
 
 
 @router.get("/{experiment}/datasets")

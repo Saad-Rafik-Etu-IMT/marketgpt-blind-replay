@@ -9,18 +9,17 @@ This is local procedural protection, not security against a filesystem owner.
 import argparse
 import hashlib
 import json
-import subprocess
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from src.config import BACKEND_DIR, get_settings
+from src.config import get_settings
 from src.datasets import DatasetSpec, build_dataset
-from src.datasets.manifest import code_revision, read_manifest
+from src.datasets.manifest import clean_revision, read_manifest
 from src.evaluation.stats import loss_name
-from src.experiments.models import load_registered
+from src.experiments.models import load_run_model
 from src.experiments.runner import Runner, _finite, common_lookback
 from src.experiments.sources import SYNTHETIC, SYNTHETIC_SIGNAL, load_frames
 from src.features.canonical import to_canonical
@@ -32,30 +31,6 @@ def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def _revision():
-    revision = code_revision()
-    if (
-        revision == "unknown"
-        or subprocess.check_output(
-            [
-                "git",
-                "status",
-                "--porcelain",
-                "--untracked-files=normal",
-                "--",
-                "src",
-                "learning",
-                "config",
-                "pyproject.toml",
-                "requirements.lock",
-            ],
-            cwd=BACKEND_DIR,
-            text=True,
-            timeout=5,
-        ).strip()
-    ):
-        raise ValueError("A clean, identifiable backend revision is required")
-    return revision
 
 
 def freeze(
@@ -92,11 +67,11 @@ def freeze(
         )
     if len(sessions) <= max(get_target(t).horizon_bars for t in runner.spec.targets):
         raise ValueError("Too few sessions to score the registered targets")
-    revision = _revision()
-    model = load_registered(folder / report["checkpoint"])
+    revision = clean_revision()
+    model = load_run_model(folder, report)
     if not (folder / "data_lock.json").is_file():
         raise ValueError("Candidate predates the development-data lock; rerun first")
-    if model.manifest["code_revision"] != revision:
+    if report.get("clean_revision") != revision or model.manifest["code_revision"] != revision:
         raise ValueError("Checkpoint was built on a different revision")
     runner.verify_data(load_frames(runner.spec.sources, data_dir))
     manifest = {
@@ -149,14 +124,14 @@ def evaluate(folder: Path, data_dir: Path, authorization_id: str):
         or folder.resolve() != (data_dir / "experiments" / plan["experiment"]).resolve()
     ):
         raise ValueError("Use the original campaign and a version 2 protocol")
-    if plan["code_revision"] != _revision():
+    if plan["code_revision"] != clean_revision():
         raise ValueError("Code revision differs from the frozen protocol")
     runner = Runner(folder, data_dir)
     if runner.fingerprint != plan["spec_fingerprint"]:
         raise ValueError("Spec differs from the frozen protocol")
     key = plan["candidate"]
     report = read_json(folder / "runs" / f"{key}.json")
-    model = load_registered(folder / report["checkpoint"])
+    model = load_run_model(folder, report)
     if digest(model.manifest) != plan["checkpoint_manifest"]:
         raise ValueError("Checkpoint differs from frozen candidate")
     # Record authorization before opening any protected OHLCV. No automatic retry.

@@ -26,6 +26,7 @@ Rules:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 import traceback
@@ -34,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from zipfile import BadZipFile
 
 import numpy as np
 import pandas as pd
@@ -49,9 +51,10 @@ from src.datasets import (
     write_manifest,
 )
 from src.datasets.folds import inner_cutoff
-from src.datasets.manifest import frame_fingerprint, read_manifest
+from src.datasets.manifest import clean_revision, frame_fingerprint, read_manifest
 from src.experiments.contracts import target_contract
-from src.experiments.models import register_transformer, train_reference
+from src.experiments.locking import writer_lock
+from src.experiments.models import load_run_model, register_transformer, train_reference
 from src.experiments.sources import load_frames
 from src.experiments.spec import TRANSFORMERS, ExperimentSpec, Run
 from src.features import DEFAULT_REGISTRY, get_profile
@@ -148,6 +151,7 @@ class Runner:
                 "spec.json does not match its fingerprint (locked protocol)"
             )
         self.started = time.monotonic()
+        self.revision = None
         self.status: dict[str, Any] = {}
 
     # ------------------------------------------------------------- status
@@ -461,6 +465,10 @@ class Runner:
                 history=result.history,
                 best_epoch=result.best_epoch,
             )
+        report["clean_revision"] = self.revision
+        report["checkpoint_sha256"] = hashlib.sha256(
+            checkpoint.with_suffix(".json").read_bytes()
+        ).hexdigest()
         report["checkpoint"] = f"checkpoints/{run.key}"
         report["seconds"] = round(time.monotonic() - began, 2)
         return report
@@ -471,17 +479,19 @@ class Runner:
     def record_validation_read(self, label: str, dataset: str | None) -> None:
         """Append one validation read to ``<data_dir>/experiments/validation_reads.json``."""
         ledger = self.data_dir / "experiments" / "validation_reads.json"
-        entries = read_json(ledger)["reads"] if ledger.is_file() else []
-        entries.append(
-            {
-                "experiment": self.folder.name,
-                "run": label,
-                "at": _now(),
-                "dataset": dataset,
-                "spec_fingerprint": self.fingerprint,
-            }
-        )
-        write_json(ledger, {"reads": entries})
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        with writer_lock(ledger.with_suffix(".sqlite3")):
+            entries = read_json(ledger)["reads"] if ledger.is_file() else []
+            entries.append(
+                {
+                    "experiment": self.folder.name,
+                    "run": label,
+                    "at": _now(),
+                    "dataset": dataset,
+                    "spec_fingerprint": self.fingerprint,
+                }
+            )
+            write_json(ledger, {"reads": entries})
 
     # ------------------------------------------------------------ campaign
     def _completed(self, run: Run) -> bool:
@@ -490,20 +500,32 @@ class Runner:
             return False
         try:
             report = read_json(path)
-        except (OSError, ValueError):
+            if (
+                report.get("state") != "complete"
+                or report.get("spec_fingerprint") != self.fingerprint
+            ):
+                return False
+            load_run_model(self.folder, report)
+        except (OSError, ValueError, KeyError, TypeError, BadZipFile, EOFError):
             return False
-        return (
-            report.get("state") == "complete"
-            and report.get("spec_fingerprint") == self.fingerprint
-        )
+        return True
 
     def run(self) -> dict[str, Any]:
+        with writer_lock(self.folder / "worker.sqlite3", timeout=0):
+            return self._run_campaign()
+
+    def _run_campaign(self) -> dict[str, Any]:
+        try:
+            self.revision = clean_revision()
+        except (ValueError, OSError):
+            self.revision = None
         runs = self.spec.runs()
         (self.folder / "runs").mkdir(exist_ok=True)
+        completed = {r.key for r in runs if self._completed(r)}
         self.status = {
             "state": "running",
             "message": "Loading data",
-            "done": sum(self._completed(r) for r in runs),
+            "done": len(completed),
             "total": len(runs),
             "failed": [],
             "started_at": _now(),
@@ -513,23 +535,22 @@ class Runner:
         try:
             frames = load_frames(self.spec.sources, self.data_dir)
             self.verify_data(frames)
-            cache: dict[str, list[Dataset]] = {}
+            cached_profile, datasets = None, []
             for run in runs:
                 self._check()
-                if self._completed(run):
+                if run.key in completed:
                     continue
-                if run.feature_profile not in cache:
+                if run.feature_profile != cached_profile:
                     self._write_status(
                         message=f"Building datasets for {run.feature_profile}"
                     )
-                    cache[run.feature_profile] = self._datasets(
-                        frames, run.feature_profile
-                    )
+                    datasets = self._datasets(frames, run.feature_profile)
+                    cached_profile = run.feature_profile
                 self._write_status(
                     message=f"Training {run.key}", current={"run": run.key}
                 )
                 try:
-                    report = self._run(run, cache[run.feature_profile])
+                    report = self._run(run, datasets)
                 except (CancelledError, TimeBudgetError):
                     raise
                 except (
@@ -547,7 +568,7 @@ class Runner:
                     }
                     self.status["failed"].append(run.key)
                 write_json(self.folder / "runs" / f"{run.key}.json", _finite(report))
-                self.status["done"] += 1
+                self._write_status(done=self.status["done"] + 1)
             state = "complete_with_failures" if self.status["failed"] else "complete"
             self._write_status(state=state, message="Ready", current=None)
         except CancelledError as exc:

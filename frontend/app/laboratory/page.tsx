@@ -157,6 +157,16 @@ export default function Laboratory() {
     void client.invalidateQueries({ queryKey: ["lab-detail", id] });
     void client.invalidateQueries({ queryKey: ["lab-runs", id] });
   }
+  const [reproducing, setReproducing] = useState(false);
+  async function reproduce() {
+    setReproducing(true);
+    try {
+      const copy = await laboratoryApi<{ id: string }>(`/${id}/reproduce`, {});
+      refresh();
+      navigate("Training", copy.id, "");
+    } catch (e) { setError(String(e)); }
+    finally { setReproducing(false); }
+  }
   async function dispatch() {
     try {
       await laboratoryApi("/queue/dispatch", {});
@@ -401,6 +411,7 @@ export default function Laboratory() {
             <section className="bench-panel">
               <h2>Export evidence</h2>
               <div className="bench-actions">
+                {detail.data?.status.state === "complete" && <button className="bench-button" disabled={reproducing} onClick={() => void reproduce()}>Reproduce recorded campaign</button>}
                 {["md", "csv", "json"].map((k) => (
                   <a
                     className="bench-button"

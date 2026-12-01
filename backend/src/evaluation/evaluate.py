@@ -32,7 +32,7 @@ from src.datasets import Dataset
 from src.eval.execution import load_benchmark_profile
 from src.evaluation.baselines import _quantile_outputs, baseline_outputs
 from src.evaluation.stats import drift, loss_name, paired_difference, row_losses
-from src.experiments.models import load_registered
+from src.experiments.models import load_run_model
 from src.experiments.runner import Runner, _finite
 from src.experiments.sources import load_frames
 from src.features import DEFAULT_REGISTRY, compute, get_profile
@@ -330,8 +330,8 @@ def evaluate_experiment(
                             f"{r['key']}: dataset changed since training"
                         )
             models = [
-                load_registered(
-                    folder / r["checkpoint"], expected_columns=first.columns
+                load_run_model(
+                    folder, r, expected_columns=first.columns
                 ).model
                 for r in runs
             ]

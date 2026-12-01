@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 
@@ -17,9 +18,19 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
 
     Each study artifact has one writer (the worker, or the API under its lock).
     """
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(value, allow_nan=False), encoding="utf-8")
-    tmp.replace(path)
+    with NamedTemporaryFile(dir=path.parent, prefix=path.name + ".", suffix=".tmp",
+                            mode="w", encoding="utf-8", delete=False) as handle:
+        tmp = Path(handle.name)
+        try:
+            json.dump(value, handle, allow_nan=False)
+        except BaseException:
+            handle.close()
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def run_keys(config: dict[str, Any]) -> list[str]:

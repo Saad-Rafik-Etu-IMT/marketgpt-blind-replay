@@ -15,7 +15,7 @@ from src.eval.execution import (
     resolve_outcome,
     start_benchmark_session,
 )
-from src.experiments.models import load_registered
+from src.experiments.models import load_run_model
 from src.experiments.runner import Runner, _finite
 from src.experiments.sources import load_frames
 from src.features.canonical import to_canonical
@@ -69,7 +69,7 @@ def replay_run(
     ds = next(d for d in datasets if d.target.id == TARGET)
     if report["dataset_fingerprints"][TARGET] != ds.fingerprint:
         raise ValueError("Dataset changed since training")
-    model = load_registered(folder / report["checkpoint"], expected_columns=ds.columns)
+    model = load_run_model(folder, report, expected_columns=ds.columns)
     asset = asset or runner.spec.primary_asset or next(iter(frames))
     if asset not in frames:
         raise ValueError("Selected asset is not in this campaign")

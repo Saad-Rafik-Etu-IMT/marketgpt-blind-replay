@@ -17,3 +17,8 @@ Before scoring, choose the existing positive and negative control recipes, plus 
 | P0 | Real session boundaries govern purging even if features remove decision rows. | Runner joins masks to each asset's full bar calendar. Optional rolling training windows and unseen assets are frozen in the spec. | Sparse-calendar, nested rolling and held-out asset mutation fixtures. |
 | P0 | Inner-selection regime bins cannot learn from the selection data. | Fit volatility terciles on inner training. Compute regime slices against each target's actual rows. | Evaluation integration and mutation tests. |
 | P0/P2 | Keep correlated dates together, disclose campaign-wide comparisons and bound bootstrap workspace. | Circular prefix sums preserve the sampled dates and truncate the final block. Reporting includes Bonferroni intervals across predeclared candidate, baseline and ablation contrasts. | Fixed-seed parity and measured kernel benchmark. |
+
+| Priority | Workstream and acceptance | Decision and files | Evidence / status |
+|---|---|---|---|
+| P1 | Recovery skips only verified runs. Concurrent writers preserve audit events. | Checkpoint binding in experiments/models, campaign and ledger locks in runner, unique JSON staging files in study_artifacts. Workers propagate failures via their exit code. | Recovery test corrupts weights, retrains, checks identity and submits 12 concurrent reads. |
+| P1 | Reproduce an unchanged campaign without modifying its source. | Reproduction API and Overview button require matching clean revision and locked development inputs. Existing duplicate action remains available for edited configurations. | Exact rerun creates an independent experiment with original spec and split. |
