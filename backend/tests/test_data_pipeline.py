@@ -397,8 +397,9 @@ def _write_config(path: Path, **overrides: Any) -> Path:
 
 def test_cli_downloads_and_prints_summary(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     config = _write_config(tmp_path / "sources.json")
-    source = FakeSource({"SPY": synthetic_frame()})
+    source = FakeSource({"SPY": synthetic_frame(end=load_split_config().validation_end)})
     code = main(["--config", str(config), "--out", str(tmp_path / "out")], lambda name: source)
+    assert source.calls[0][2] == load_split_config().validation_end
     assert code == 0
     output = capsys.readouterr().out
     assert "SPY" in output and "wrote 1 files" in output

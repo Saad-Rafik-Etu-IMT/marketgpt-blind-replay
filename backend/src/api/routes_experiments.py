@@ -19,12 +19,13 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import numpy as np
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from src.ai.mlp import PRESETS, preset
 from src.config import BACKEND_DIR, get_settings
+from src.data.pipeline import DataPipelineError
 from src.data.split import load_split_config
 from src.datasets import ContextRule, ScalerKind
 from src.evaluation import EvaluationError, evaluate_experiment, read_evaluation
@@ -42,6 +43,7 @@ from src.experiments import (
 )
 from src.experiments.campaigns import campaigns
 from src.experiments.holdout import freeze
+from src.experiments.imports import MAX_BYTES, import_source
 from src.experiments.replay import replay_run
 from src.experiments.reporting import export_report
 from src.experiments.sources import SYNTHETIC_SIGNAL
@@ -155,6 +157,14 @@ def sources() -> list[dict[str, Any]]:
     return health(data_dir())
 
 
+@router.post("/sources/import", status_code=201)
+def upload_source(file: UploadFile, symbol: str = Form(), origin: str = Form()) -> dict:
+    try:
+        return import_source(data_dir(), symbol, origin, file.file.read(MAX_BYTES + 1))
+    except (ValueError, KeyError, DataPipelineError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @router.get("/sources/{source}/preview")
 def preview(
     source: str, feature: str, last: int = Query(default=250, ge=1, le=PREVIEW_MAX)
@@ -225,10 +235,10 @@ def correlation(source: str, profile: str = "core_features") -> dict[str, Any]:
 def _rows(spec: ExperimentSpec) -> dict[str, int]:
     if spec.sources in {(SYNTHETIC,), (SYNTHETIC_SIGNAL,)}:
         return {spec.sources[0]: 2 * 3912}
-    known = {h["source"]: h.get("rows", 0) for h in health(data_dir())}
+    known = {h["source"]: h.get("rows", 0) for h in health(data_dir()) if h["status"] == "ok"}
     missing = [s for s in spec.sources if s not in known]
     if missing:
-        raise HTTPException(422, f"Unknown local source(s): {missing}")
+        raise HTTPException(422, f"Unknown local source(s) or failed quality checks: {missing}")
     return {s: known[s] for s in spec.sources}
 
 
@@ -552,6 +562,8 @@ def replay_explanation(
 
 
 class HoldoutPlan(BaseModel):
+    sessions: list[date]
+    hypothesis: str
     key: str
     start: date
     end: date
@@ -564,7 +576,7 @@ def lock_holdout(experiment: UUID, plan: HoldoutPlan) -> dict[str, Any]:
             raise HTTPException(409, "Wait until the worker finishes")
         try:
             return freeze(
-                folder_of(experiment), data_dir(), plan.key, plan.start, plan.end
+                folder_of(experiment), data_dir(), plan.key, plan.start, plan.end, plan.sessions, plan.hypothesis
             )
         except (ValueError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
@@ -576,7 +588,7 @@ def holdout(experiment: UUID) -> dict[str, Any]:
     path = folder / "holdout_plan.json"
     return {
         "plan": read_json(path) if path.is_file() else None,
-        "consumed": (folder / "holdout_consumed.json").is_file(),
+        "consumed": (folder / "holdout_consumed.json").is_file() or (path.is_file() and (root() / "final_holdout_consumed.json").is_file()),
         "result_available": (folder / "holdout_result.json").is_file(),
     }
 

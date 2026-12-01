@@ -25,6 +25,7 @@ import {
   entryKey,
   chooseEntry,
 } from "@/lib/research/product-context";
+import { ImportSource } from "@/components/research/ImportSource";
 import { FindingSummary } from "@/components/research/ProductEvidence";
 import { Presentation } from "@/components/research/LaboratoryPresentation";
 import {
@@ -187,7 +188,7 @@ export default function Laboratory() {
             <p className="eyebrow">Current workspace</p>
             <h2>{detail.data?.spec.name ?? "Choose a research campaign"}</h2>
           </div>
-          <span className="bench-badge">Protected test locked</span>
+          <span className="bench-badge">Development workspace</span>
         </div>
         <div className="context-fields">
           <label>
@@ -319,8 +320,8 @@ export default function Laboratory() {
                 <strong>{catalogue.data?.targets.length ?? "—"}</strong>
               </div>
               <div>
-                <span>Final holdout</span>
-                <strong>Locked</strong>
+                <span>Evaluation scope</span>
+                <strong>Development</strong>
               </div>
             </div>
             <div className="bench-actions">
@@ -590,6 +591,7 @@ function DataView({
   onSource: (s: string) => void;
   onFeature: (f: string) => void;
 }) {
+  const client = useQueryClient();
   const description = catalogue.features.find((f) => f.id === feature);
   const preview = useQuery({
     queryKey: ["lab-preview", source, feature],
@@ -658,6 +660,7 @@ function DataView({
     <>
       <section className="bench-panel">
         <h2>Dataset inventory and provenance</h2>
+        <ImportSource onImported={source => { void client.invalidateQueries({queryKey:["lab-sources"]}); onSource(source); }} />
         <div className="lab-table-scroll">
           <table>
             <thead>
@@ -679,7 +682,7 @@ function DataView({
                   </td>
                   <td>{numberText(s.rows, 0)}</td>
                   <td>
-                    {s.status}
+                    {s.status}{s.error ? " · " + s.error : ""}
                     {s.provenance_match === true
                       ? " · verified"
                       : s.provenance_match === false
@@ -962,10 +965,12 @@ function Holdout({ id, run }: { id: string; run: string }) {
         result_available: boolean;
       }>(`/${id}/holdout`),
   });
+  const [hypothesis, setHypothesis] = useState("");
+  const [sessions, setSessions] = useState("");
   async function freeze() {
     setError("");
     try {
-      await laboratoryApi(`/${id}/holdout/lock`, { key: run, start, end });
+      await laboratoryApi(`/${id}/holdout/lock`, { key: run, start, end, hypothesis, sessions: sessions.trim().split(/[\s,]+/) });
       await query.refetch();
     } catch (e) {
       setError(String(e));
@@ -1018,9 +1023,11 @@ function Holdout({ id, run }: { id: string; run: string }) {
               onChange={(e) => setEnd(e.target.value)}
             />
           </label>
+          <label>Primary hypothesis<input maxLength={500} value={hypothesis} onChange={e => setHypothesis(e.target.value)} /></label>
+          <label>Expected trading sessions (ISO dates, separated by commas)<textarea value={sessions} onChange={e => setSessions(e.target.value)} /></label>
           <button
             className="bench-button"
-            disabled={!run || !start || !end}
+            disabled={!run || !start || !end || !hypothesis.trim() || !sessions.trim()}
             onClick={() => void freeze()}
           >
             Freeze selected candidate

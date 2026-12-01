@@ -236,9 +236,10 @@ def run_download(
     errors: list[str] = []
     for ticker in config.tickers:
         try:
-            csv_text, record = process_ticker(
-                source.fetch(ticker, config.start, config.end), ticker, split_config
-            )
+            fetched = source.fetch(ticker, config.start, config.end)
+            if config.end is not None and (pd.to_datetime(fetched["date"]) > pd.Timestamp(config.end)).any():
+                raise DataPipelineError("provider returned observations after the requested end")
+            csv_text, record = process_ticker(fetched, ticker, split_config)
         except Exception as exc:  # report every ticker's failure (including network) together
             errors.append(f"{ticker}: {exc}")
             continue

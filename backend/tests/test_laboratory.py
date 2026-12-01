@@ -223,9 +223,25 @@ def test_prospective_holdout_is_frozen_and_not_revealed(tmp_path):
     assert run_folder(folder, tmp_path)["state"] == "complete"
     key = "returns_only_v1__w1_baseline__s0"
     start, end = date.today() + timedelta(days=1), date.today() + timedelta(days=60)
-    plan = freeze(folder, tmp_path, key, start, end)
+    plan = freeze(
+        folder,
+        tmp_path,
+        key,
+        start,
+        end,
+        list(pd.bdate_range(start, end).date),
+        "Fixture hypothesis",
+    )
     with pytest.raises(FileExistsError):
-        freeze(folder, tmp_path, key, start, end)
+        freeze(
+            folder,
+            tmp_path,
+            key,
+            start,
+            end,
+            list(pd.bdate_range(start, end).date),
+            "Fixture hypothesis",
+        )
     with pytest.raises(ValueError, match="Authorization"):
         evaluate(folder, tmp_path, "invalid")
     with pytest.raises(ValueError, match="not ended"):
@@ -246,13 +262,23 @@ def test_prospective_holdout_once_on_generated_fixture(tmp_path, monkeypatch):
     assert run_folder(folder, tmp_path)["state"] == "complete"
     start = date.today() + timedelta(days=1)
     end = start + timedelta(days=90)
-    plan = freeze(folder, tmp_path, "returns_only_v1__w1_baseline__s0", start, end)
+    plan = freeze(
+        folder,
+        tmp_path,
+        "returns_only_v1__w1_baseline__s0",
+        start,
+        end,
+        list(pd.bdate_range(start, end).date),
+        "Fixture hypothesis",
+    )
 
     # This is newly generated fixture data, never the repository's sealed data.
     future = synthetic_frames(signal=True)["SYN_A"].copy()
     future.index = pd.bdate_range("2020-01-02", periods=len(future), name="date")
     future = future.loc[future.index <= pd.Timestamp(end)]
-    future.to_csv(raw / "AAA.csv", mode="a", header=False)
+    protected = tmp_path / "protected" / folder.name
+    protected.mkdir(parents=True)
+    future.to_csv(protected / "AAA.csv")
 
     class AfterPeriod(date):
         @classmethod

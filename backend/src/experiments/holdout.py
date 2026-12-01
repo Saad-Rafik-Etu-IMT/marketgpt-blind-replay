@@ -9,26 +9,64 @@ This is local procedural protection, not security against a filesystem owner.
 import argparse
 import hashlib
 import json
+import subprocess
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from src.config import get_settings
+from src.config import BACKEND_DIR, get_settings
 from src.datasets import DatasetSpec, build_dataset
 from src.datasets.manifest import code_revision, read_manifest
+from src.evaluation.stats import loss_name
 from src.experiments.models import load_registered
-from src.experiments.runner import Runner, _finite
+from src.experiments.runner import Runner, _finite, common_lookback
 from src.experiments.sources import SYNTHETIC, SYNTHETIC_SIGNAL, load_frames
+from src.features.canonical import to_canonical
 from src.services.study_artifacts import read_json, write_json
+from src.targets import get_target
 
 
 def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def freeze(folder: Path, data_dir: Path, key: str, start: date, end: date):
+def _revision():
+    revision = code_revision()
+    if (
+        revision == "unknown"
+        or subprocess.check_output(
+            [
+                "git",
+                "status",
+                "--porcelain",
+                "--untracked-files=normal",
+                "--",
+                "src",
+                "learning",
+                "config",
+                "pyproject.toml",
+                "requirements.lock",
+            ],
+            cwd=BACKEND_DIR,
+            text=True,
+            timeout=5,
+        ).strip()
+    ):
+        raise ValueError("A clean, identifiable backend revision is required")
+    return revision
+
+
+def freeze(
+    folder: Path,
+    data_dir: Path,
+    key: str,
+    start: date,
+    end: date,
+    sessions: list[date],
+    hypothesis: str,
+):
     runner = Runner(folder, data_dir)
     if start <= date.today() or end <= start:
         raise ValueError("Final holdout must be prospective, with end after start")
@@ -39,11 +77,30 @@ def freeze(folder: Path, data_dir: Path, key: str, start: date, end: date):
     report = read_json(folder / "runs" / f"{key}.json")
     if report.get("state") != "complete":
         raise ValueError("Candidate not completed")
+    if folder.resolve() != (data_dir / "experiments" / folder.name).resolve():
+        raise ValueError("Use the registered experiment folder")
+    if not hypothesis.strip() or len(hypothesis) > 500:
+        raise ValueError("Predeclare the primary hypothesis (up to 500 characters)")
+    if (
+        sorted(set(sessions)) != sessions
+        or not sessions
+        or sessions[0] < start
+        or sessions[-1] > end
+    ):
+        raise ValueError(
+            "Predeclare the shared ordered trading sessions inside the period"
+        )
+    if len(sessions) <= max(get_target(t).horizon_bars for t in runner.spec.targets):
+        raise ValueError("Too few sessions to score the registered targets")
+    revision = _revision()
     model = load_registered(folder / report["checkpoint"])
     if not (folder / "data_lock.json").is_file():
         raise ValueError("Candidate predates the development-data lock; rerun first")
+    if model.manifest["code_revision"] != revision:
+        raise ValueError("Checkpoint was built on a different revision")
+    runner.verify_data(load_frames(runner.spec.sources, data_dir))
     manifest = {
-        "version": 1,
+        "version": 2,
         "candidate": key,
         "experiment": folder.name,
         "spec_fingerprint": runner.fingerprint,
@@ -53,8 +110,16 @@ def freeze(folder: Path, data_dir: Path, key: str, start: date, end: date):
         "start": start.isoformat(),
         "end": end.isoformat(),
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "code_revision": code_revision(),
-        "metrics": "registered target metrics and development-fitted baselines",
+        "code_revision": revision,
+        "hypothesis": hypothesis.strip(),
+        "sessions": [d.isoformat() for d in sessions],
+        "metrics": {
+            t: {
+                "primary_loss": loss_name(get_target(t)),
+                "reported": list(get_target(t).metric_names),
+            }
+            for t in runner.spec.targets
+        },
         "policy": "predictive final evaluation only; no selection or retraining",
     }
     plan = {**manifest, "authorization_id": digest(manifest)}
@@ -79,7 +144,12 @@ def evaluate(folder: Path, data_dir: Path, authorization_id: str):
         raise ValueError("Authorization must match the immutable holdout plan")
     if date.today() <= date.fromisoformat(plan["end"]):
         raise ValueError("Prospective evaluation period has not ended")
-    if plan["code_revision"] != code_revision():
+    if (
+        plan.get("version") != 2
+        or folder.resolve() != (data_dir / "experiments" / plan["experiment"]).resolve()
+    ):
+        raise ValueError("Use the original campaign and a version 2 protocol")
+    if plan["code_revision"] != _revision():
         raise ValueError("Code revision differs from the frozen protocol")
     runner = Runner(folder, data_dir)
     if runner.fingerprint != plan["spec_fingerprint"]:
@@ -90,27 +160,35 @@ def evaluate(folder: Path, data_dir: Path, authorization_id: str):
     if digest(model.manifest) != plan["checkpoint_manifest"]:
         raise ValueError("Checkpoint differs from frozen candidate")
     # Record authorization before opening any protected OHLCV. No automatic retry.
-    with (folder / "holdout_consumed.json").open("x", encoding="utf-8") as consumed:
-        json.dump(
-            {
-                "authorization_id": authorization_id,
-                "at": datetime.now(timezone.utc).isoformat(),
-            },
-            consumed,
-        )
-    frames = load_frames(runner.spec.sources, data_dir)
-    runner.verify_data(frames)
     if read_json(folder / "data_lock.json") != plan["development"]:
         raise ValueError("Development identity differs")
-    end = date.fromisoformat(plan["end"])
-    for frame in frames.values():
-        if pd.Timestamp(end) - frame.index.max() > pd.Timedelta(days=7):
-            raise ValueError("Holdout data does not cover the frozen end")
-    # Limit data to the planned end even if the source has later observations.
-    frames = {
-        asset: frame.loc[frame.index <= pd.Timestamp(end)]
-        for asset, frame in frames.items()
+    frames = load_frames(runner.spec.sources, data_dir)
+    runner.verify_data(frames)
+    consumed = {
+        "authorization_id": authorization_id,
+        "experiment": folder.name,
+        "at": datetime.now(timezone.utc).isoformat(),
     }
+    # A single project-level exclusive claim survives campaign copies and failed attempts.
+    with (data_dir / "experiments" / "final_holdout_consumed.json").open(
+        "x", encoding="utf-8"
+    ) as out:
+        json.dump(consumed, out)
+    write_json(folder / "holdout_consumed.json", consumed)
+    start, end = date.fromisoformat(plan["start"]), date.fromisoformat(plan["end"])
+    sessions = pd.DatetimeIndex(plan["sessions"])
+    for asset, development in frames.items():
+        path = data_dir / "protected" / folder.name / f"{asset}.csv"
+        future = pd.read_csv(path, parse_dates=["date"], index_col="date")
+        to_canonical(future)
+        inside = future.index >= pd.Timestamp(start)
+        if not future.index[inside].equals(sessions):
+            raise ValueError(f"{asset}: coverage differs from the predeclared sessions")
+        if future.index.min() <= pd.Timestamp(runner.split.validation_end) or sum(
+            ~inside
+        ) < common_lookback(runner.spec):
+            raise ValueError(f"{asset}: supply disjoint pre-period warm-up history")
+        frames[asset] = pd.concat([development, future])
     split = runner.split.model_copy(
         update={"test_start": date.fromisoformat(plan["start"]), "test_end": end}
     )

@@ -57,6 +57,8 @@ def to_canonical(frame: pd.DataFrame) -> pd.DataFrame:
         raise CanonicalFrameError(f"index is not a date index: {exc}") from exc
     if index.tz is not None:
         raise CanonicalFrameError("dates must be timezone-naive trading days")
+    if index.hasnans or not index.equals(index.normalize()):
+        raise CanonicalFrameError("expected one dated daily bar per trading day")
     if len(index) == 0:
         raise CanonicalFrameError("no bars")
     if not index.is_unique or not index.is_monotonic_increasing:

@@ -94,6 +94,7 @@ export type Source = {
   rows?: number;
   first?: string;
   last?: string;
+  error?: string;
   provenance_match?: boolean | null;
 };
 export type Status = {
