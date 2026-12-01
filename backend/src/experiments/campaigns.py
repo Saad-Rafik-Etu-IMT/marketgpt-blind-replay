@@ -148,9 +148,9 @@ def campaigns(transformer: bool = False):
             "id": key,
             "title": title,
             "hypothesis": hypothesis,
-            "spec": ExperimentSpec(name=title, auto_evaluate=True, **fields).model_dump(
-                mode="json"
-            ),
+            "spec": ExperimentSpec(
+                name=title, hypothesis=hypothesis, auto_evaluate=True, **fields
+            ).model_dump(mode="json"),
         }
         for key, title, hypothesis, fields in definitions
     ]

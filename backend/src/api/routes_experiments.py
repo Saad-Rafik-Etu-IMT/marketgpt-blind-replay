@@ -577,7 +577,11 @@ def _recorded_replay(
         paths = [p for p in paths if p.name == f"{key}__{part}__{asset}.json"]
     if not paths:
         raise HTTPException(404, "Generate the replay first")
-    return read_json(paths[0])
+    replay = read_json(paths[0])
+    identity = replay.get("checkpoint_sha256")
+    if identity and identity != read_json(folder / "runs" / f"{key}.json").get("checkpoint_sha256"):
+        raise HTTPException(409, "Checkpoint changed; regenerate the replay")
+    return replay
 
 
 @router.get("/{experiment}/runs/{key}/replay")

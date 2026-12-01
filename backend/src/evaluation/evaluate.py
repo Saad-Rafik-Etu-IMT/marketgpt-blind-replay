@@ -33,6 +33,7 @@ from src.eval.execution import load_benchmark_profile
 from src.evaluation.baselines import _quantile_outputs, baseline_outputs
 from src.evaluation.stats import drift, loss_name, paired_difference, row_losses
 from src.experiments.models import load_run_model
+from src.experiments.registry import screen_evidence
 from src.experiments.runner import Runner, _finite
 from src.experiments.sources import load_frames
 from src.features import DEFAULT_REGISTRY, compute, get_profile
@@ -135,8 +136,18 @@ def trading_simulation(
     index = part.index
     returns = np.asarray(part.targets, float)[:, 0]
     out = {}
+    model_position = p_up >= 0.5
+    matched, shifted = np.empty(len(p_up)), np.empty(len(p_up))
+    rng = np.random.default_rng(0)
+    for indices in index.groupby("asset").groups.values():
+        order = index.loc[list(indices)].sort_values("date").index.to_numpy()
+        matched[order] = model_position[order].mean()
+        offset = int(rng.integers(1, len(order))) if len(order) > 1 else 0
+        shifted[order] = np.roll(model_position[order], offset)
     for name, pos in {
-        "model_ensemble": p_up >= 0.5,
+        "model_ensemble": model_position,
+        "exposure_matched": matched,
+        "randomized_timing": shifted,
         **positions_from,
         "always_long": np.ones(len(p_up), bool),
     }.items():
@@ -147,11 +158,16 @@ def trading_simulation(
             order = index.loc[list(rows)].sort_values("date").index.to_numpy()
             p = pos[order]
             changes = np.abs(np.diff(np.r_[0.0, p]))
-            net[order] = p * returns[order] - cost * changes
+            net[order] = np.log1p(p * np.expm1(returns[order])) - cost * changes
             turnover += changes.sum()
         # Rebalance equal capital sleeves at each observation date. Aggregate
         # simple returns across sleeves before compounding through time.
-        per_date = np.log1p(pd.Series(np.expm1(net)).groupby(index["date"].to_numpy()).mean().sort_index())
+        per_date = np.log1p(
+            pd.Series(np.expm1(net))
+            .groupby(index["date"].to_numpy())
+            .mean()
+            .sort_index()
+        )
         curve = per_date.cumsum().to_numpy()
         drawdown = (
             float(np.min(curve - np.maximum.accumulate(np.r_[0.0, curve])[1:]))
@@ -167,7 +183,7 @@ def trading_simulation(
         }
     out["note"] = (
         "Simplified vectorized long/flat simulation on executed returns with a half-spread cost per "
-        "position change; not the replay engine, not used for model selection."
+        "position change; not the replay engine. Retrospective controls match average exposure per asset or shift its timing with seed 0. Fractional sleeves ignore rebalancing costs."
     )
     return out
 
@@ -330,9 +346,7 @@ def evaluate_experiment(
                             f"{r['key']}: dataset changed since training"
                         )
             models = [
-                load_run_model(
-                    folder, r, expected_columns=first.columns
-                ).model
+                load_run_model(folder, r, expected_columns=first.columns).model
                 for r in runs
             ]
             seeds = [r["seed"] for r in runs]
@@ -456,6 +470,10 @@ def evaluate_experiment(
                     "family_size": family_size,
                 }
                 result["results"].append(entry)
+    result["checkpoint_identities"] = {
+        key: r.get("checkpoint_sha256") for key, r in reports.items()
+    }
+    result["registry"] = screen_evidence(spec, part, result["results"])
     result["selection"] = {
         "state": "development_evidence",
         "promoted": [],
@@ -573,7 +591,17 @@ def read_evaluation(folder: Path, part: str) -> dict[str, Any]:
     path = folder / "evaluation" / f"{part}.json"
     if not path.is_file():
         raise FileNotFoundError(part)
-    return json.loads(path.read_text(encoding="utf-8"))
+    result = json.loads(path.read_text(encoding="utf-8"))
+    identities = result.get("checkpoint_identities")
+    if identities is not None:
+        current = [read_json(p) for p in (folder / "runs").glob("*.json")]
+        if identities != {
+            r["key"]: r.get("checkpoint_sha256")
+            for r in current
+            if r.get("state") == "complete"
+        }:
+            raise EvaluationError("Checkpoint set has changed; regenerate evaluation")
+    return result
 
 
 __all__ = ["PARTS", "EvaluationError", "evaluate_experiment", "read_evaluation"]

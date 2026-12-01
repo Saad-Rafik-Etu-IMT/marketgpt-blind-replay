@@ -210,6 +210,7 @@ export function CampaignForm({
                   ))}
                 </select>
               </label>
+              <label>Primary hypothesis<input maxLength={500} value={spec.hypothesis ?? ""} onChange={e => patch({hypothesis:e.target.value || null})} /></label>
               <label>
                 Campaign name
                 <input

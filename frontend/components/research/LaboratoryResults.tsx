@@ -346,6 +346,11 @@ export function EvaluationView({
                   </tbody>
                 </table>
               </div>
+              {report.registry && <details className="supporting-details">
+                <summary>Candidate screening · {report.registry.eligible_count} eligible for confirmation</summary>
+                <p>Each row represents a seed cohort for one target.</p>
+                {report.registry.candidates.map(c => <p key={[c.target,c.preset,c.feature_profile].join("/")}><strong>{humanLabel(c.feature_profile)} · {humanLabel(c.preset)} · {humanLabel(c.target)}</strong><br/>{c.reasons.join(". ") || "Eligible for independent confirmation"}</p>)}
+              </details>}
               {report.notes.map((note) => (
                 <p className="muted" key={note}>
                   {note}

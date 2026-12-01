@@ -142,6 +142,7 @@ class ExperimentSpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9 _.,()-]+$")
+    hypothesis: str | None = Field(default=None, min_length=1, max_length=500)
     profile: Literal["development", "research", "confirmation"] = "development"
     sources: tuple[str, ...] = Field(default=(SYNTHETIC,), min_length=1, max_length=15)
     primary_asset: str | None = None
@@ -372,7 +373,12 @@ class ExperimentSpec(BaseModel):
             **self.model_dump(mode="json"),
             "profile_version": self.experiment_profile.version,
         }
-        for key in ("walk_forward_folds", "rolling_train_dates", "held_out_assets"):
+        for key in (
+            "walk_forward_folds",
+            "rolling_train_dates",
+            "held_out_assets",
+            "hypothesis",
+        ):
             if not payload[key]:
                 payload.pop(key)
         # Old manifests were fingerprinted before search existed.

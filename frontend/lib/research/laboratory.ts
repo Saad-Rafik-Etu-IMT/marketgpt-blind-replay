@@ -34,6 +34,7 @@ export type Search = {
   batch_sizes?: number[];
 };
 export type Spec = {
+  hypothesis?: string | null;
   name: string;
   profile: string;
   sources: string[];
@@ -225,6 +226,7 @@ export type EvaluationEntry = {
   >;
 };
 export type Evaluation = {
+  registry?: { eligible_count:number; candidates:{preset:string;feature_profile:string;target:string;state:string;reasons:string[]}[] };
   part: string;
   results: EvaluationEntry[];
   notes: string[];
