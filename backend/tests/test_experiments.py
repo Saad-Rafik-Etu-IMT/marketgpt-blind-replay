@@ -289,11 +289,11 @@ def api(tmp_path, monkeypatch):
 
     def fake_launch(folder):
         launched.append(folder)
-        routes_experiments.active_id = folder.name
+        # The API fixture records dispatch without starting a subprocess.
         run_folder(folder, tmp_path)
 
     monkeypatch.setattr(routes_experiments, "_launch", fake_launch)
-    monkeypatch.setattr(routes_experiments, "worker", None)
+    monkeypatch.setattr(routes_experiments, "workers", {})
     return TestClient(create_app()), launched
 
 
@@ -410,7 +410,7 @@ def test_api_refusals(api, monkeypatch):
         },
     )
     assert client.post("/api/experiments", json=body).status_code == 422
-    monkeypatch.setattr(routes_experiments, "_running", lambda: True)
+    monkeypatch.setattr(routes_experiments, "_slot", lambda spec: False)
     monkeypatch.setattr(
         routes_experiments, "estimate", lambda spec, rows: {"within_budget": True}
     )

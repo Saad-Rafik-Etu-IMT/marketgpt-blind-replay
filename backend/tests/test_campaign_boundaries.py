@@ -155,3 +155,41 @@ def test_interrupted_mlp_resumes_exactly(tmp_path):
     assert resumed.steps == baseline.steps
     for name in resumed.params:
         np.testing.assert_array_equal(resumed.params[name], baseline.params[name])
+
+
+def test_cache_is_identical_and_repairs_corruption(tmp_path):
+    from src.datasets.cache import FeatureCache
+
+    cache = FeatureCache(tmp_path, "fixture")
+    spec = DatasetSpec(profile="returns_only_v1", target="direction_binary_v1")
+    frames = synthetic_frames()
+    reference = build_dataset(frames, spec)
+    assert (
+        build_dataset(frames, spec, feature_cache=cache).fingerprint
+        == reference.fingerprint
+    )
+    paths = sorted(tmp_path.glob("*.npz"))
+    assert paths
+    paths[0].write_bytes(b"interrupted")
+    assert (
+        build_dataset(frames, spec, feature_cache=cache).fingerprint
+        == reference.fingerprint
+    )
+    assert paths[0].stat().st_size > 100
+
+
+def test_scheduler_respects_cpu_slots_and_gpu_reservation(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from src.api import routes_experiments as api
+    from src.experiments import ExperimentSpec, write_spec
+
+    base = ExperimentSpec(name="gpu", presets=("transformer_reference",), device="auto")
+    write_spec(tmp_path / "gpu", base)
+    monkeypatch.setattr(api, "root", lambda: tmp_path)
+    monkeypatch.setattr(api, "workers", {"gpu": SimpleNamespace(poll=lambda: None)})
+    monkeypatch.setattr(api, "capacity", lambda: {"worker_limit": 2})
+    assert not api._slot(base)
+    assert api._slot(ExperimentSpec(name="CPU"))
+    monkeypatch.setattr(api, "capacity", lambda: {"worker_limit": 1})
+    assert not api._slot(ExperimentSpec(name="CPU"))

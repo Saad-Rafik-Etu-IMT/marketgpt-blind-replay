@@ -27,6 +27,9 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="MRTL_", extra="ignore")
 
+    max_workers: int = Field(default=1, ge=1, le=8)
+    worker_threads: int = Field(default=1, ge=1, le=32)
+
     database_url: str = Field(
         default=f"sqlite:///{DEFAULT_DB_PATH}",
         description="SQLAlchemy URL. Default is the local SQLite file.",

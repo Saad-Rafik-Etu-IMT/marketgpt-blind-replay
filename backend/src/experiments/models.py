@@ -40,6 +40,7 @@ class TrainedTransformer:
     best_epoch: int
     stopped_early: bool
     device: str
+    recovery: str | None = None
 
 
 def train_reference(data, config, candidate, checkpoint: Path, device: str, progress):
@@ -52,19 +53,43 @@ def train_reference(data, config, candidate, checkpoint: Path, device: str, prog
         if progress:
             progress({**h, "select_loss": h["val_loss"]})
 
-    predict, history, parameters = fit_transformer(
-        data.x_train,
-        data.y_train[TARGET],
-        data.x_select,
-        data.y_select[TARGET],
-        config.seed,
-        TRANSFORMERS[candidate],
-        config.epochs,
-        checkpoint,
-        device=resolved,
-        on_epoch=record,
-        patience=config.patience,
-    )
+    def fit(on_device):
+        return fit_transformer(
+            data.x_train,
+            data.y_train[TARGET],
+            data.x_select,
+            data.y_select[TARGET],
+            config.seed,
+            TRANSFORMERS[candidate],
+            config.epochs,
+            checkpoint,
+            device=on_device,
+            on_epoch=record,
+            patience=config.patience,
+        )
+
+    recovery = None
+    try:
+        predict, history, parameters = fit(resolved)
+    except RuntimeError as exc:
+        import torch
+
+        if not (
+            device == "auto"
+            and resolved.startswith("cuda")
+            and isinstance(exc, torch.cuda.OutOfMemoryError)
+        ):
+            raise
+        recovery = (
+            f"CUDA memory exhausted on {resolved}; restarted the seeded trial on CPU"
+        )
+    if recovery:
+        import gc
+
+        gc.collect()
+        torch.cuda.empty_cache()
+        resolved = "cpu"
+        predict, history, parameters = fit(resolved)
     converted = [{**h, "select_loss": h["val_loss"]} for h in history]
     return TrainedTransformer(
         TransformerPredictor(predict, parameters),
@@ -72,6 +97,7 @@ def train_reference(data, config, candidate, checkpoint: Path, device: str, prog
         next(h["epoch"] for h in converted if h["selected"]),
         len(converted) < config.epochs,
         resolved,
+        recovery,
     )
 
 
@@ -91,6 +117,7 @@ def register_transformer(path, trained, config, datasets, candidate):
             },
             "training": config.model_dump(mode="json"),
             "device": trained.device,
+            "recovery": trained.recovery,
             "code_revision": code_revision(),
             "dataset_fingerprint": ds.fingerprint,
             "features": {"columns": list(ds.columns), "ids": list(ds.feature_ids)},

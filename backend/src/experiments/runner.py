@@ -51,6 +51,7 @@ from src.datasets import (
     walk_forward_cutoffs,
     write_manifest,
 )
+from src.datasets.cache import FeatureCache
 from src.datasets.folds import inner_cutoff
 from src.datasets.manifest import clean_revision, frame_fingerprint, read_manifest
 from src.experiments.contracts import target_contract
@@ -153,7 +154,15 @@ class Runner:
                 "spec.json does not match its fingerprint (locked protocol)"
             )
         self.started = time.monotonic()
-        self.revision = None
+        try:
+            self.revision = clean_revision()
+        except (ValueError, OSError):
+            self.revision = None
+        self.feature_cache = (
+            FeatureCache(data_dir / "cache" / "features", self.revision)
+            if self.revision
+            else None
+        )
         self.previous_runtime = 0.0
         self.status: dict[str, Any] = {}
 
@@ -209,7 +218,12 @@ class Runner:
             held_out_assets=self.spec.held_out_assets,
         )
         datasets = [
-            build_dataset(frames, DatasetSpec(target=t, **common), self.split)
+            build_dataset(
+                frames,
+                DatasetSpec(target=t, **common),
+                self.split,
+                feature_cache=self.feature_cache,
+            )
             for t in self.spec.targets
         ]
         for ds in datasets:
@@ -464,6 +478,7 @@ class Runner:
             "architecture": architecture,
             "training": config.model_dump(mode="json"),
             "device": device,
+            "recovery": getattr(result, "recovery", None),
             "best_epoch": result.best_epoch,
             "epochs_run": len(result.history),
             "stopped_early": result.stopped_early,
@@ -541,10 +556,6 @@ class Runner:
             return self._run_campaign()
 
     def _run_campaign(self) -> dict[str, Any]:
-        try:
-            self.revision = clean_revision()
-        except (ValueError, OSError):
-            self.revision = None
         runs = self.spec.runs()
         (self.folder / "runs").mkdir(exist_ok=True)
         completed = {r.key for r in runs if self._completed(r)}

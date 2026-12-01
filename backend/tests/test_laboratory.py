@@ -129,7 +129,7 @@ def test_checkpoint_inspection_is_development_only(registered, monkeypatch):
     with pytest.raises(ValueError, match="bounds"):
         inspect_prediction(folder, data, key, "inner_validation", target, 0, 0, 4)
     monkeypatch.setattr(routes_experiments, "data_dir", lambda: data)
-    monkeypatch.setattr(routes_experiments, "worker", None)
+    monkeypatch.setattr(routes_experiments, "workers", {})
     client = TestClient(create_app())
     path = f"/api/experiments/{folder.name}/runs/{key}/predictions"
     assert client.get(path).json()["cases"][0] == case
@@ -153,7 +153,7 @@ def test_registered_replay_uses_engine_and_exports(registered, monkeypatch):
     if event["execution"] and event["execution"]["fill_bar"] is not None:
         assert event["execution"]["fill_bar"] > event["decision"]["decision_bar_index"]
     monkeypatch.setattr(routes_experiments, "data_dir", lambda: data)
-    monkeypatch.setattr(routes_experiments, "worker", None)
+    monkeypatch.setattr(routes_experiments, "workers", {})
     client = TestClient(create_app())
     prefix = f"/api/experiments/{folder.name}/runs/{key}"
     assert client.get(prefix + "/replay").json()["run"] == key
@@ -180,9 +180,8 @@ def test_registered_replay_uses_engine_and_exports(registered, monkeypatch):
 def test_queue_persists_and_dispatches_waiting_job(tmp_path, monkeypatch):
     monkeypatch.setattr(routes_experiments, "data_dir", lambda: tmp_path)
     monkeypatch.setattr(
-        routes_experiments, "worker", SimpleNamespace(poll=lambda: None)
+        routes_experiments, "workers", {"existing":SimpleNamespace(poll=lambda: None)}
     )
-    monkeypatch.setattr(routes_experiments, "active_id", "existing")
     launched = []
     monkeypatch.setattr(
         routes_experiments, "_launch", lambda folder: launched.append(folder.name)
@@ -209,7 +208,7 @@ def test_queue_persists_and_dispatches_waiting_job(tmp_path, monkeypatch):
         client.get(f"/api/experiments/{campaign}").json()["status"]["state"] == "queued"
     )
     assert not launched
-    monkeypatch.setattr(routes_experiments, "worker", None)
+    monkeypatch.setattr(routes_experiments, "workers", {})
     assert client.post("/api/experiments/queue/dispatch").json()["id"] == campaign
     assert launched == [campaign]
 

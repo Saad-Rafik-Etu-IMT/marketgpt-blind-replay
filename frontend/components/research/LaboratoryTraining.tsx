@@ -74,6 +74,7 @@ export function CampaignForm({
   onCreated: (id: string) => void;
   existingSpec?: Spec;
 }) {
+  const hardware = useQuery({queryKey:["lab-hardware"], queryFn:() => laboratoryApi<{logical_cpus:number; threads_per_worker:number; worker_limit:number; active_workers:number; cuda_devices:{name:string;free_mib:number}[]; probe_error:string|null}>("/hardware"), staleTime:15000});
   const [spec, set] = useState<Spec>(initial);
   const [template, setTemplate] = useState("");
   const [estimate, setEstimate] = useState<Estimate>();
@@ -227,6 +228,7 @@ export function CampaignForm({
         {step === 3 && (
           <>
             <h3>04 · Control the research budget</h3>
+            {hardware.data && <p>{hardware.data.logical_cpus} logical CPUs · {hardware.data.threads_per_worker} thread(s) per worker · {hardware.data.active_workers}/{hardware.data.worker_limit} workers active · {hardware.data.probe_error ?? (hardware.data.cuda_devices.map(d => d.name + " (" + d.free_mib + " MiB free)").join(", ") || "No CUDA device reported")}</p>}
             <div className="lab-two">
               <label>
                 Training profile

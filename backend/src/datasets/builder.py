@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing_extensions import Self
 
 from src.data.split import SplitConfig, SplitError, load_split_config
+from src.datasets.cache import FeatureCache
 from src.datasets.examples import AssetExamples, ContextRule, select_examples
 from src.datasets.folds import INNER_FRACTION, inner_cutoff, inner_split
 from src.datasets.labels import DEFAULT_LABEL, LabelSpec, get_label
@@ -154,6 +155,8 @@ def build_dataset(
     spec: DatasetSpec,
     config: SplitConfig | None = None,
     registry: FeatureRegistry = DEFAULT_REGISTRY,
+    *,
+    feature_cache: FeatureCache | None = None,
 ) -> Dataset:
     from src.datasets.manifest import build_manifest
 
@@ -186,7 +189,15 @@ def build_dataset(
             )
             frame = frame.loc[np.asarray(dates <= pd.Timestamp(config.validation_end))]
         canonical = to_canonical(frame)
-        matrix = compute(frame, feature_ids, registry, blind=spec.blind)
+
+        def values(ids, canonical=canonical):
+            if feature_cache and not spec.include_test:
+                return feature_cache.values(canonical, ids, registry, spec.blind)
+            return compute(canonical, ids, registry, blind=spec.blind).values.to_numpy(
+                dtype=np.float64
+            )
+
+        matrix = values(feature_ids)
         try:
             examples = select_examples(
                 list(canonical.index.date),
@@ -204,13 +215,13 @@ def build_dataset(
             ) from exc
         if target is not None:
             targets = target.raw(canonical)
-            sigma = compute(frame, [SIGMA_FEATURE], registry).values.to_numpy()[:, 0]
+            sigma = values([SIGMA_FEATURE])[:, 0]
         else:
             targets = label.values(canonical)[:, None]
             sigma = np.full(len(canonical), np.nan)
         assets[name] = _AssetData(
             canonical=canonical,
-            features=matrix.values.to_numpy(dtype=np.float64),
+            features=matrix,
             label_values=targets[:, 0],
             examples=examples,
             targets=targets,
