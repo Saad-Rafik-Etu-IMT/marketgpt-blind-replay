@@ -163,7 +163,7 @@ export function chooseEntry(
 export function scientificFinding(entry: EvaluationEntry) {
   const baseline = entry.baselines[entry.strongest_baseline];
   const comparison = baseline?.comparison;
-  const [lo, hi] = comparison?.interval_95 ?? [null, null];
+  const [lo, hi] = comparison?.familywise?.interval ?? comparison?.interval_95 ?? [null, null];
   const valid =
     typeof lo === "number" &&
     Number.isFinite(lo) &&

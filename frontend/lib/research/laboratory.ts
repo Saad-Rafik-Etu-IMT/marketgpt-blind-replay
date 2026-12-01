@@ -38,6 +38,9 @@ export type Spec = {
   profile: string;
   sources: string[];
   primary_asset?: string | null;
+  held_out_assets?: string[];
+  walk_forward_folds?: number | null;
+  rolling_train_dates?: number | null;
   feature_profiles: string[];
   presets: string[];
   targets: string[];
@@ -178,6 +181,7 @@ export type Estimate = {
 export type Comparison = {
   mean_difference: number;
   interval_95: [number | null, number | null];
+  familywise?: { interval: [number | null, number | null]; family_size: number; verdict: string };
   verdict: string;
   dates: number;
 };

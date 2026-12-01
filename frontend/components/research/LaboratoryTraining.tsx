@@ -146,7 +146,7 @@ export function CampaignForm({
             set({
               ...existingSpec,
               name: existingSpec.name.slice(0, 68) + " copy",
-              report_validation: false,
+              report_validation: existingSpec.report_validation,
             });
             setEstimate(undefined);
             setEstimateRevision(-1);
@@ -270,6 +270,12 @@ export function CampaignForm({
                   }
                 />
               </label>
+              <label>Walk-forward folds
+                <input type="number" min={spec.profile === "confirmation" ? 3 : 1} max={8} placeholder={spec.profile === "confirmation" ? "3" : "Disabled"} value={spec.walk_forward_folds ?? ""} onChange={e => patch({walk_forward_folds: e.target.value ? Number(e.target.value) : null, rolling_train_dates:null})}/>
+              </label>
+              <label>Rolling training window (dates)
+                <input type="number" disabled={!spec.walk_forward_folds && spec.profile !== "confirmation"} min={100} max={10000} placeholder="Expanding history" value={spec.rolling_train_dates ?? ""} onChange={e => patch({rolling_train_dates:e.target.value ? Number(e.target.value) : null})}/>
+              </label>
               <label>
                 Automatic evaluation
                 <select
@@ -297,6 +303,7 @@ export function CampaignForm({
               change={(items) => {
                 const added = items.find((x) => !spec.sources.includes(x));
                 patch({
+                  held_out_assets: [], primary_asset: null,
                   sources: added?.startsWith("synthetic")
                     ? [added]
                     : added
@@ -305,6 +312,12 @@ export function CampaignForm({
                 });
               }}
             />
+            <label>Unseen asset for historical validation
+              <select value={spec.held_out_assets?.[0] ?? ""} onChange={e => patch({ held_out_assets: e.target.value ? [e.target.value] : [], primary_asset:null })}>
+                <option value="">All assets participate in training</option>
+                {(spec.sources.some(s => s === "synthetic" || s === "synthetic_signal") ? ["SYN_A", "SYN_B"] : spec.sources.length > 1 ? spec.sources : []).map(s => <option key={s}>{s}</option>)}
+              </select>
+            </label>
             <MultiSelect
               title="Feature profiles"
               choices={catalogue.feature_profiles.filter((p) => p.available)}

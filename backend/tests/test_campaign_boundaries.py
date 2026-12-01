@@ -1,0 +1,77 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.datasets import ContextRule, DatasetSpec, build_dataset
+from src.evaluation.stats import block_bootstrap_mean
+from src.experiments.contracts import target_contract
+from src.experiments.runner import chronological_masks
+from src.experiments.sources import synthetic_frames
+from src.targets import get_target
+
+
+def test_sparse_decisions_use_actual_market_calendar():
+    days = pd.bdate_range("2015-01-02", periods=35).date
+    bars = np.array([4, 8, 12, 14, 25, 30])
+    index = pd.DataFrame({"bar": bars, "asset": "A", "date": days[bars]})
+    fit, evaluate = chronological_masks(
+        index, days[15], None, 2, 1, 3, ContextRule.OWN_PARTITION, {"A": days}
+    )
+    assert bars[fit].tolist() == [4, 8]
+    assert bars[evaluate].tolist() == [25, 30]
+
+
+def test_unseen_asset_cannot_change_training_or_scaler():
+    frames = synthetic_frames()
+    spec = DatasetSpec(
+        profile="returns_only_v1",
+        target="direction_binary_v1",
+        held_out_assets=("SYN_B",),
+    )
+    before = build_dataset(frames, spec)
+    frames["SYN_B"].loc[:, "volume"] *= 3
+    for col in ("open", "high", "low", "close", "adjusted_close"):
+        frames["SYN_B"][col] *= np.exp(np.arange(len(frames["SYN_B"])) * 0.0005)
+    after = build_dataset(frames, spec)
+    for part in ("train", "inner_train", "inner_validation"):
+        assert set(after.parts[part].index.asset) == {"SYN_A"}
+        np.testing.assert_array_equal(before.parts[part].x, after.parts[part].x)
+    assert before.scaler.to_dict() == after.scaler.to_dict()
+    assert before.target_state == after.target_state
+    assert set(after.parts["validation"].index.asset) == {"SYN_B"}
+    assert not np.array_equal(before.parts["validation"].x, after.parts["validation"].x)
+
+
+def test_prefix_sums_match_naive_paired_date_draws():
+    dates = np.array([0, 0, 1, 2, 2, 3, 4, 5, 6, 6])
+    values = np.random.default_rng(42).normal(size=len(dates))
+    starts = np.random.default_rng(9).integers(0, 7, (210, 3))
+    means = []
+    for row in starts:
+        sampled = ((row[:, None] + np.arange(3)) % 7).ravel()[:7]
+        means.append(np.concatenate([values[dates == day] for day in sampled]).mean())
+    np.testing.assert_allclose(
+        block_bootstrap_mean(values, dates, block=3, seed=9, n_boot=210),
+        np.quantile(means, [0.025, 0.975]),
+    )
+
+
+def test_registered_timing_distinguishes_overnight_signal():
+    from src.features.canonical import to_canonical
+
+    frame = synthetic_frames()["SYN_A"].iloc[:4].copy()
+    frame.loc[:, ["open", "high", "low", "close", "adjusted_close"]] = [
+        [100, 101, 99, 100, 100],
+        [120, 130, 119, 130, 130],
+        [110, 112, 109, 111, 111],
+        [101, 103, 99, 101, 101],
+    ]
+    bars = to_canonical(frame)
+    executed, close = (
+        get_target("direction_binary_v1"),
+        get_target("direction_binary_close_v1"),
+    )
+    assert executed.raw(bars)[0, 0] == pytest.approx(np.log(110 / 120))
+    assert close.raw(bars)[0, 0] == pytest.approx(np.log(130 / 100))
+    assert target_contract(executed)["future_bars_required"] == 2
+    assert target_contract(close)["broker_policy"] is None

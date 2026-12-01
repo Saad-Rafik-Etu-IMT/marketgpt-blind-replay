@@ -76,7 +76,9 @@ def select_examples(
             continue
         own_inputs = context is ContextRule.OWN_PARTITION and split is not Split.TEST
         checked_from = first if own_inputs else t
-        if all(labels[i] is split for i in range(checked_from, last + 1)):
+        # Each scored partition occupies one contiguous date interval. Strictly
+        # increasing dates make these two endpoint checks sufficient.
+        if labels[checked_from] is split and labels[last] is split:
             chosen[split].append(t)
     return AssetExamples(
         dates=tuple(d if not hasattr(d, "date") else d.date() for d in dates),

@@ -102,11 +102,16 @@ def regime_labels(
 ) -> dict[str, np.ndarray]:
     """Volatility tercile (cut-offs fitted on training sigma) and 60-session trend sign at t."""
     rows = datasets[0].parts[part]
-    train_sigma = datasets[0].parts["train"].sigma
-    low, high = np.quantile(train_sigma, [1 / 3, 2 / 3])
+    train_sigma = datasets[0].parts["inner_train"].sigma
+    low, high = np.nanquantile(train_sigma, [1 / 3, 2 / 3])
     sigma = rows.sigma
     volatility = np.where(
         sigma <= low, "calm", np.where(sigma <= high, "normal", "stressed")
+    )
+    volatility = np.where(
+        np.isfinite(sigma) & np.isfinite(low) & np.isfinite(high),
+        volatility,
+        "unavailable",
     )
     trend = np.empty(len(rows), dtype=object)
     for asset, group in rows.index.groupby("asset").groups.items():
@@ -115,7 +120,11 @@ def regime_labels(
         values = compute(frame, ["cum_return_60"]).values["cum_return_60"].to_numpy()
         positions = np.asarray(list(group))
         bars = rows.index.loc[positions, "bar"].to_numpy()
-        trend[positions] = np.where(values[bars] >= 0, "up_60d", "down_60d")
+        trend[positions] = np.where(
+            np.isfinite(values[bars]),
+            np.where(values[bars] >= 0, "up_60d", "down_60d"),
+            "unavailable",
+        )
     return {"volatility_tercile": volatility, "trend_60d": trend.astype(str)}
 
 
@@ -140,7 +149,9 @@ def trading_simulation(
             changes = np.abs(np.diff(np.r_[0.0, p]))
             net[order] = p * returns[order] - cost * changes
             turnover += changes.sum()
-        per_date = pd.Series(net).groupby(index["date"].to_numpy()).mean().sort_index()
+        # Rebalance equal capital sleeves at each observation date. Aggregate
+        # simple returns across sleeves before compounding through time.
+        per_date = np.log1p(pd.Series(np.expm1(net)).groupby(index["date"].to_numpy()).mean().sort_index())
         curve = per_date.cumsum().to_numpy()
         drawdown = (
             float(np.min(curve - np.maximum.accumulate(np.r_[0.0, curve])[1:]))
@@ -257,15 +268,13 @@ def evaluate_experiment(
     if part == "validation":
         runner.record_validation_read("evaluation", None)
     losses: dict[tuple[str, str, str], dict[str, Any]] = {}
-    regimes = None
     for fp in spec.feature_profiles:
         try:
             datasets = runner._datasets(frames, fp)  # noqa: SLF001
         except ValueError as exc:
             raise EvaluationError(str(exc)) from exc
         by_target = {ds.target.id: ds for ds in datasets}
-        if regimes is None:
-            regimes = regime_labels(datasets, part, frames, runner.split)
+
         first = datasets[0]
         result["drift"][fp] = {
             "inputs": drift(
@@ -296,6 +305,16 @@ def evaluate_experiment(
                 ds.parts["inner_validation"],
                 ds.parts[part],
             )
+        regimes_by_target = {
+            t: regime_labels([ds], part, frames, runner.split)
+            for t, ds in by_target.items()
+        }
+        # Include every planned configuration, even when individual runs failed.
+        profiles, candidates = len(spec.feature_profiles), len(spec.candidates())
+        family_size = candidates * (
+            profiles * sum(len(value[0]) for value in baselines.values())
+            + (profiles - 1) * len(spec.targets)
+        )
         for ps in spec.candidates():
             runs = [
                 r
@@ -365,7 +384,12 @@ def evaluate_experiment(
                                 base_out[name], p.y, p.targets, p.sigma, state
                             ),
                             "comparison": paired_difference(
-                                model_rows, rows, dates, block=block, n_boot=n_boot
+                                model_rows,
+                                rows,
+                                dates,
+                                block=block,
+                                n_boot=n_boot,
+                                family_size=family_size,
                             ),
                             "seeds_better": int(
                                 sum(sr.mean() < rows.mean() for sr in seed_rows)
@@ -386,7 +410,7 @@ def evaluate_experiment(
                             }
                             for label in sorted(set(labels))
                         }
-                        for kind, labels in (regimes or {}).items()
+                        for kind, labels in regimes_by_target[t].items()
                     },
                 }
                 if target.kind is TargetKind.CLASSIFICATION:
@@ -429,8 +453,18 @@ def evaluate_experiment(
                     "dates": dates,
                     "block": block,
                     "index": p.index,
+                    "family_size": family_size,
                 }
                 result["results"].append(entry)
+    result["selection"] = {
+        "state": "development_evidence",
+        "promoted": [],
+        "limitations": [
+            "Selection-period scores reuse the epoch-selection partition.",
+            "Familywise intervals cover the planned contrasts within this campaign only.",
+            "Independent confirmation, calibration and economic review require student assessment.",
+        ],
+    }
     result["ablation"] = ablation(spec, losses, n_boot)
     out = _finite(result)
     target_path = folder / "evaluation" / f"{part}.json"
@@ -467,6 +501,7 @@ def ablation(
             ref["rows"],
             current["dates"],
             block=current["block"],
+            family_size=current.get("family_size", 1),
             n_boot=n_boot,
         )
         common = sorted(set(current["seeds"]) & set(ref["seeds"]))
@@ -474,13 +509,15 @@ def ablation(
             float(current["seeds"][s].mean() - ref["seeds"][s].mean()) for s in common
         ]
         better = sum(d < 0 for d in seed_diffs)
-        if comparison["verdict"] == "better":
+        if comparison["familywise"]["verdict"] == "better" and len(common) == len(
+            spec.resolved_seeds
+        ):
             category = (
                 "improves"
                 if better == len(seed_diffs)
                 else "improves but unstable across seeds"
             )
-        elif comparison["verdict"] == "worse":
+        elif comparison["familywise"]["verdict"] == "worse":
             category = "worse than reference"
         else:
             category = "no measurable improvement"
@@ -523,7 +560,9 @@ def ablation(
             f"Measurable improvement over {reference} for: {'; '.join(improving)}. "
             "Other profile/target/preset combinations show none."
             if improving
-            else f"No feature profile shows a measurable improvement over {reference}."
+            else "No paired feature-family comparison was recorded."
+            if not findings
+            else f"No feature profile established an improvement over {reference} under the campaign-wide correction."
         ),
     }
 

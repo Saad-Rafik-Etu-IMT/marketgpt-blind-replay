@@ -11,3 +11,9 @@ Base revision `3e81bfef6dd224a3855f1fe559eced177d862fc9`. Codex contributed infr
 ## Development execution protocol
 
 Before scoring, choose the existing positive and negative control recipes, plus the existing feature-family ablation recipe on SPY through 2019-12-31. Use five seeds 0–4, eight epochs, CPU, existing defaults otherwise. The real campaign compares six feature profiles with the same small MLP. Use the existing inner-selection report and historical validation for descriptive comparison. Both periods have been used for development before. No final evaluation or promotion. Raw prices and weights stay local.
+
+| Priority | Workstream and acceptance | Decision and files | Evidence / status |
+|---|---|---|---|
+| P0 | Real session boundaries govern purging even if features remove decision rows. | Runner joins masks to each asset's full bar calendar. Optional rolling training windows and unseen assets are frozen in the spec. | Sparse-calendar, nested rolling and held-out asset mutation fixtures. |
+| P0 | Inner-selection regime bins cannot learn from the selection data. | Fit volatility terciles on inner training. Compute regime slices against each target's actual rows. | Evaluation integration and mutation tests. |
+| P0/P2 | Keep correlated dates together, disclose campaign-wide comparisons and bound bootstrap workspace. | Circular prefix sums preserve the sampled dates and truncate the final block. Reporting includes Bonferroni intervals across predeclared candidate, baseline and ablation contrasts. | Fixed-seed parity and measured kernel benchmark. |

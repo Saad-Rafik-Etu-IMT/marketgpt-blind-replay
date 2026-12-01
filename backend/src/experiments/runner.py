@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import time
 import traceback
+from bisect import bisect_left
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -49,6 +50,7 @@ from src.datasets import (
 )
 from src.datasets.folds import inner_cutoff
 from src.datasets.manifest import frame_fingerprint, read_manifest
+from src.experiments.contracts import target_contract
 from src.experiments.models import register_transformer, train_reference
 from src.experiments.sources import load_frames
 from src.experiments.spec import TRANSFORMERS, ExperimentSpec, Run
@@ -99,16 +101,25 @@ def common_horizon(spec: ExperimentSpec) -> int:
     return max(get_target(t).horizon_bars for t in spec.targets)
 
 
-def chronological_masks(index, start, end, horizon, embargo, lookback, context):
+def chronological_masks(
+    index, start, end, horizon, embargo, lookback, context, calendars=None
+):
     """Purged date boundaries shared across assets, even if an asset has no evaluation rows."""
     fit, evaluate = np.zeros(len(index), bool), np.zeros(len(index), bool)
-    for _, rows in index.groupby("asset"):
+    for asset, rows in index.groupby("asset"):
         bars = rows["bar"].to_numpy()
         dates = rows["date"].to_numpy()
         in_block = dates >= start
         first = bars[in_block].min() if in_block.any() else np.inf
         after = dates >= end if end is not None else np.zeros(len(rows), bool)
         stop = bars[after].min() if after.any() else np.inf
+        if calendars is not None:
+            first = bisect_left(calendars[asset], start)
+            stop = (
+                len(calendars[asset])
+                if end is None
+                else bisect_left(calendars[asset], end)
+            )
         positions = rows.index.to_numpy()
         fit[positions] = (dates < start) & (bars + horizon < first - embargo)
         begins = bars - lookback if context.value == "own_partition" else bars
@@ -181,6 +192,7 @@ class Runner:
             min_lookback=common_lookback(self.spec),
             min_horizon=common_horizon(self.spec),
             primary_asset=self.spec.primary_asset,
+            held_out_assets=self.spec.held_out_assets,
         )
         datasets = [
             build_dataset(frames, DatasetSpec(target=t, **common), self.split)
@@ -201,17 +213,20 @@ class Runner:
     def _evaluate(
         self, model: MLP, datasets: list[Dataset], part: str
     ) -> dict[str, Any]:
-        outputs = model.predict(datasets[0].parts[part].x)
+        first = datasets[0].parts[part]
+        outputs = model.predict(first.x)
         report = {}
         for ds in datasets:
             p = ds.parts[part]
+            if not first.index.equals(p.index):
+                raise ValueError("Target evaluation rows differ across heads")
             report[ds.target.id] = ds.target.evaluate(
                 outputs[ds.target.id], p.y, p.targets, p.sigma, ds.target_state or {}
             )
         return report
 
     def _walk_forward(self, run: Run, datasets: list[Dataset]) -> list[dict[str, Any]]:
-        folds = self.spec.experiment_profile.walk_forward_folds
+        folds = self.spec.fold_count
         train_part = datasets[0].parts["train"]
         index = train_part.index
         cutoffs = walk_forward_cutoffs(list(index["date"]), folds, 0.4)
@@ -224,8 +239,30 @@ class Runner:
             start, end = cutoffs[k], (None if k == folds - 1 else cutoffs[k + 1])
             lookback = datasets[0].lookback
             outer_train, eval_rows = chronological_masks(
-                index, start, end, horizon, embargo, lookback, self.spec.context
+                index,
+                start,
+                end,
+                horizon,
+                embargo,
+                lookback,
+                self.spec.context,
+                datasets[0].calendars,
             )
+            window_start = None
+            if self.spec.rolling_train_dates:
+                prior = sorted(set(index.loc[outer_train, "date"]))
+                if prior:
+                    window_start = prior[
+                        max(0, len(prior) - self.spec.rolling_train_dates)
+                    ]
+                    for asset, group in index.groupby("asset"):
+                        first = bisect_left(datasets[0].calendars[asset], window_start)
+                        begins = group["bar"].to_numpy() - (
+                            lookback
+                            if self.spec.context.value == "own_partition"
+                            else 0
+                        )
+                        outer_train[group.index] &= begins >= first
             nested_cutoff = inner_cutoff(list(index.loc[outer_train, "date"]))
             nested_fit, nested_select = chronological_masks(
                 index,
@@ -235,6 +272,7 @@ class Runner:
                 embargo,
                 lookback,
                 self.spec.context,
+                datasets[0].calendars,
             )
             fit_rows, select_rows = (
                 outer_train & nested_fit,
@@ -300,6 +338,7 @@ class Runner:
                     "end": None if end is None else end.isoformat(),
                     "train_rows": int(fit_rows.sum()),
                     "selection_rows": int(select_rows.sum()),
+                    "rolling_start": window_start.isoformat() if window_start else None,
                     "selection_start": nested_cutoff.isoformat(),
                     "best_epoch": result.best_epoch,
                     "evaluated_rows": int(eval_rows.sum()),
@@ -387,6 +426,9 @@ class Runner:
             "preset": run.preset,
             "seed": run.seed,
             "targets": list(self.spec.targets),
+            "target_contracts": {
+                d.target.id: target_contract(d.target) for d in datasets
+            },
             "inputs": model.n_in,
             "parameter_count": model.parameter_count,
             "architecture": architecture,
@@ -404,7 +446,7 @@ class Runner:
         if self.spec.reads_validation:
             report["validation"] = self._evaluate(model, datasets, "validation")
             self._record_validation_read(run, datasets)
-        if self.spec.experiment_profile.walk_forward_folds:
+        if self.spec.fold_count:
             report["walk_forward"] = self._walk_forward(run, datasets)
         # Separate folder: ``checkpoints/<key>.json`` must never collide with ``runs/<key>.json``.
         if run.preset in TRANSFORMERS:

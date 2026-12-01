@@ -225,7 +225,7 @@ def test_ablation_categories_are_known_in_advance():
     index = pd.DataFrame({"asset": "A", "date": DATES[:n], "bar": np.arange(n)})
     ref_rows = 0.69 + RNG.normal(0, 0.05, n)
     spec = SimpleNamespace(
-        feature_profiles=("returns_only_v1", "signal", "noise", "mixed")
+        feature_profiles=("returns_only_v1", "signal", "noise", "mixed"), resolved_seeds=(0, 1, 2)
     )
 
     def seeds(delta):

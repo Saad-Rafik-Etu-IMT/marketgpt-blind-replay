@@ -98,7 +98,9 @@ def build_manifest(
 ) -> dict[str, object]:
     body: dict[str, object] = {
         "schema_version": SCHEMA_VERSION,
-        "spec": spec.model_dump(mode="json"),
+        "spec": spec.model_dump(
+            mode="json", exclude=set() if spec.held_out_assets else {"held_out_assets"}
+        ),
         "data": {
             name: {
                 "fingerprint": frame_fingerprint(frame),
