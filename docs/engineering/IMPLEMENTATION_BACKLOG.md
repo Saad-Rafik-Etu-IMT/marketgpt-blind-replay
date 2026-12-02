@@ -1,6 +1,6 @@
 # Implementation reconciliation
 
-Statuses describe real code at delivery, not planned future functionality.
+Historical milestone snapshot before PR 13. The [product audit](PRODUCT_AUDIT.md) and [implementation ledger](IMPLEMENTATION_LEDGER.md) supersede the statuses below.
 The baseline already included the T1–T7 MLP, data and evaluation foundations.
 
 | Milestone | Priority | Status | Evidence / remaining work |

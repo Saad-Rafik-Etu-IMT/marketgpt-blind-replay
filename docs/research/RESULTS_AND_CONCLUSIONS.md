@@ -1,5 +1,7 @@
 # Recorded development results — synthetic controls
 
+The subsequent [historical validation and SPY study](DEVELOPMENT_RESULTS.md) covers 40 fits, paired uncertainty, a recorded broker replay and independent-checkout re-scoring. This page preserves the earlier inner-selection study.
+
 Executed two local NumPy campaigns, five seeds `0..4`, small MLP, permanent
 64-return profile, eight maximum epochs; scored only inner-validation
 (1,098 decisions across two synthetic assets, 549 dates). Neither campaign

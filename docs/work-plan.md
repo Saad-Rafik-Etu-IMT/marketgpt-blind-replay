@@ -1,5 +1,7 @@
 # Remaining work plan (proposed, 2026-11-17)
 
+Historical planning record. Current work, acceptance evidence and outstanding limitations are tracked in the [implementation ledger](engineering/IMPLEMENTATION_LEDGER.md).
+
 This plan comes from an audit of `main` at `a936d3a` on 2026-11-17 (see the
 [README audit section](../README.md#audit-2026-11-17-verified-state-and-gaps)).
 It is a **proposal**: task ownership describes future responsibility, not completed

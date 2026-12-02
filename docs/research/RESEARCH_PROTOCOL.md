@@ -17,5 +17,8 @@
 
 Define the label horizon independently of next-close execution snapshots.
 Use [protected holdout protocol](PROTECTED_HOLDOUT_PROTOCOL.md) before a final
-evaluation. Cross-asset holdouts and rolling rather than expanding folds remain
-future additions.
+evaluation. Freeze held_out_assets and rolling_train_dates in the campaign spec
+when assessing unseen markets or a rolling training window. Held-out assets
+are omitted from fitting and inner selection. Adaptive pilot search uses only
+inner data and requires a separately specified confirmation campaign. Register
+each new research question before inspecting another validation report.

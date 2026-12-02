@@ -1,0 +1,189 @@
+{
+  "revision": "3c0613a9d901ce2658e6bd8feb6a2e3a05bfd4b0",
+  "spec": {
+    "name": "SPY to TLT transfer",
+    "hypothesis": "SPY-trained returns-only MLP improves on all three transferred baseline predictors on unseen TLT.",
+    "profile": "research",
+    "sources": [
+      "SPY",
+      "TLT"
+    ],
+    "primary_asset": null,
+    "held_out_assets": [
+      "TLT"
+    ],
+    "walk_forward_folds": null,
+    "rolling_train_dates": null,
+    "feature_profiles": [
+      "returns_only_v1"
+    ],
+    "presets": [
+      "small"
+    ],
+    "targets": [
+      "direction_binary_v1"
+    ],
+    "context": "own_partition",
+    "scaler": "standard",
+    "epochs": 8,
+    "seeds": null,
+    "report_validation": false,
+    "max_minutes": null,
+    "search": null,
+    "auto_evaluate": false,
+    "device": "cpu"
+  },
+  "spec_fingerprint": "e93e8912e4b276fadb366e0f795d123dc6ef95edb33b04dc4420ff2f88f210f4",
+  "sources": [
+    {
+      "ticker": "SPY",
+      "file": "SPY.csv",
+      "sha256": "6c42ae32583ec0ffa6cabdd63ff63b3de690af4261da4dd23edfab73b929426c",
+      "rows": 6780,
+      "first_date": "1993-01-29",
+      "last_date": "2019-12-31",
+      "dropped_rows": [],
+      "split_bars": {
+        "train": 6026,
+        "gap": 62,
+        "validation": 692,
+        "test": 0,
+        "unassigned": 0
+      },
+      "origin": "yfinance 1.8.0 retrieved 2026-12-01T19:48:01.430363Z"
+    },
+    {
+      "ticker": "TLT",
+      "file": "TLT.csv",
+      "sha256": "e68e3937fcf00e9bbd582d38c0f3b222df58a7390e03b536a929dae8d161306b",
+      "rows": 4387,
+      "first_date": "2002-07-30",
+      "last_date": "2019-12-31",
+      "dropped_rows": [],
+      "split_bars": {
+        "train": 3633,
+        "gap": 62,
+        "validation": 692,
+        "test": 0,
+        "unassigned": 0
+      },
+      "origin": "yfinance 1.8.0 retrieved 2026-12-02T11:53:17.216319Z"
+    }
+  ],
+  "dataset": "24183505fb89fc4262d8e568db402bbacb7a623b010066d6d72895db8d5794d8",
+  "rows": 626,
+  "loss": 0.6950236210505348,
+  "per_seed": {
+    "0": 0.6984853427943153,
+    "1": 0.6965191341895755,
+    "2": 0.7055195014889342,
+    "3": 0.7114183563753299,
+    "4": 0.6944154929233489
+  },
+  "fit_seconds": 0.79,
+  "baselines": {
+    "class_frequency": {
+      "loss": 0.6931668613737305,
+      "comparison": {
+        "mean_difference": 0.0018567596768043382,
+        "interval_95": [
+          -0.006010515048315666,
+          0.009566991657417236
+        ],
+        "verdict": "no measurable difference",
+        "rows": 626,
+        "dates": 626,
+        "block": 10,
+        "familywise": {
+          "method": "Bonferroni date-block percentile intervals",
+          "family_size": 3,
+          "interval": [
+            -0.007664622655016879,
+            0.011030275186898602
+          ],
+          "resamples": 2400,
+          "verdict": "no measurable difference"
+        }
+      }
+    },
+    "logistic_regression": {
+      "loss": 0.6944607933006106,
+      "comparison": {
+        "mean_difference": 0.0005628277499242012,
+        "interval_95": [
+          -0.004446060327393909,
+          0.005429318440646091
+        ],
+        "verdict": "no measurable difference",
+        "rows": 626,
+        "dates": 626,
+        "block": 10,
+        "familywise": {
+          "method": "Bonferroni date-block percentile intervals",
+          "family_size": 3,
+          "interval": [
+            -0.00542737559165111,
+            0.00659634531596713
+          ],
+          "resamples": 2400,
+          "verdict": "no measurable difference"
+        }
+      }
+    },
+    "decision_stump": {
+      "loss": 0.6949354156425932,
+      "comparison": {
+        "mean_difference": 8.820540794152557e-05,
+        "interval_95": [
+          -0.008476912007888773,
+          0.008046928096311435
+        ],
+        "verdict": "no measurable difference",
+        "rows": 626,
+        "dates": 626,
+        "block": 10,
+        "familywise": {
+          "method": "Bonferroni date-block percentile intervals",
+          "family_size": 3,
+          "interval": [
+            -0.009803476364696152,
+            0.009946949648156907
+          ],
+          "resamples": 2400,
+          "verdict": "no measurable difference"
+        }
+      }
+    }
+  },
+  "registry": {
+    "version": "development-screen-v1",
+    "partition": "validation",
+    "candidates": [
+      {
+        "feature_profile": "returns_only_v1",
+        "preset": "small",
+        "target": "direction_binary_v1",
+        "seeds": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "loss": "log_loss",
+        "state": "evaluated",
+        "worst_familywise_upper": 0.011030275186898602,
+        "paired_dates": 626,
+        "reasons": [
+          "Campaign-wide intervals do not establish lower loss against every baseline",
+          "Seed-level improvements are inconsistent",
+          "Calibration did not match the reference",
+          "Cost sweep did not improve on matched exposure throughout"
+        ]
+      }
+    ],
+    "eligible_count": 0,
+    "unit": "preset and feature-profile seed cohort within one target",
+    "confirmation": "Independent student review required before a prospective decision"
+  }
+}

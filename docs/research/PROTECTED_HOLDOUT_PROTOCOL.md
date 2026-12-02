@@ -4,7 +4,7 @@ The historical notebook examined dates inside the old sealed period. The
 laboratory never treats those previously examined dates as a fresh final test.
 
 After development, choose a completed real-data candidate and freeze an
-explicit future start/end in Overview. The project-wide
+explicit future start/end, ordered trading sessions and primary hypothesis in Overview. The project-wide
 `experiments/final_holdout.json` and campaign `holdout_plan.json` record the
 candidate, checkpoint manifest hash, immutable spec and development data
 fingerprints, exact code revision and prospective period. The start must be
@@ -26,6 +26,9 @@ plan/consumed/result availability, not the protected scores.
 
 This is procedural protection for a trusted local owner, not cryptographic
 security against a filesystem administrator. The current final evaluator
-is predictive, one registered candidate; a multi-candidate final broker
-benchmark requires separate design and review before locking. **No real
+supports predictive comparisons among one primary and up to three distinct
+comparators from the same campaign, with identical dataset identities. Paired
+comparisons use common dates and adjust across comparators and targets.
+The frozen metrics, candidate hashes and hypothesis are stored together.
+A final broker comparison remains outside the protocol. **No real
 holdout was frozen or evaluated during development of the laboratory.**

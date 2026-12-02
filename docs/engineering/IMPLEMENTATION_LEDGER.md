@@ -22,3 +22,22 @@ Before scoring, choose the existing positive and negative control recipes, plus 
 |---|---|---|---|
 | P1 | Recovery skips only verified runs. Concurrent writers preserve audit events. | Checkpoint binding in experiments/models, campaign and ledger locks in runner, unique JSON staging files in study_artifacts. Workers propagate failures via their exit code. | Recovery test corrupts weights, retrains, checks identity and submits 12 concurrent reads. |
 | P1 | Reproduce an unchanged campaign without modifying its source. | Reproduction API and Overview button require matching clean revision and locked development inputs. Existing duplicate action remains available for edited configurations. | Exact rerun creates an independent experiment with original spec and split. |
+
+
+## Final workstream ledger
+
+All paths below are relative to the repository. The individual commits preserve the original pre-scoring plan above. The [acceptance record](VALIDATION.md) records execution and the [audit](PRODUCT_AUDIT.md) describes remaining scope.
+
+| Priority | Workstream and acceptance | Principal files / decision | Status and dependency |
+|---|---|---|---|
+| P0 | Fix observation, target, execution and accounting clocks | backend/src/experiments/{contracts,replay}.py and evaluation/stats.py | Integrated, deterministic timing tests, historical SPY replay. Requires raw corporate-action events for an executable cash-dividend ledger. |
+| P0 | Validate generalization and selection without future influence | backend/src/datasets/, experiments/runner.py and evaluation/evaluate.py | Sparse, rolling, held-out asset and future mutation tests. Empirical cross-asset generalization remains open. |
+| P0 | Protect final evaluation globally with paired predeclared candidates | backend/src/experiments/holdout.py, frontend/app/laboratory/page.tsx | Synthetic protocol exercises only. Prospective data, academic selection and authorization outstanding. |
+| P1 | Persistent, comparable candidates and exposure-aware evaluation | backend/src/experiments/registry.py, reporting.py, evaluation/evaluate.py | Verified on saved controls and SPY. No candidate eligible. Independent confirmation is a human decision. |
+| P1 | Refuse stale or partially restored work, recover the original protocol | backend/src/experiments/{runner,models,worker}.py, api/routes_experiments.py | Checkpoint and runtime/fingerprint checks, exact NumPy epoch recovery fixture. Transformer recovery remains run-level. |
+| P2 | Cancel and resume budgeted inner-data search | backend/src/experiments/{search,spec,estimate,campaigns}.py | Grid, random, finite-pool Bayesian and two-stage halving. Conditional availability enforced by model family. Adaptive search effectiveness across markets unmeasured. |
+| P2 | Bound workstation memory and parallel workers | backend/src/experiments/hardware.py, datasets/cache.py, services/artifact_lock.py | CPU slot, cache corruption and resource tests; measured kernels in validation record. Actual Windows/NVIDIA scaling unverified. |
+| P3 | Complete import-to-report journey | frontend/app/laboratory/, frontend/components/research/, backend/src/experiments/reporting.py | Browser integration and report format checks. Optional human explanation ratings require participants. |
+| P0 | Recheck every acquisition and archive retrieval vintages | backend/src/data/{pipeline,download}.py, backend/learning/mlp/{run_study,export_comparison}.py, backend/tests/test_development_sources.py | Legacy pooling bypass and missing import provenance corrected. Independent originals needed to reconstruct earlier vendor vintages. |
+| P0 | Execute the frozen real and synthetic protocols | docs/research/{DEVELOPMENT_RESULTS.md,development_evidence.json} | Forty fits, independent-checkout re-scoring and one broker comparison. No final evaluation. |
+| P0 | Exercise unseen-asset validation against actual data | docs/research/{TRANSFER_PROTOCOL.md,transfer_evidence.json} | Predeclared in commit 7c4597f before TLT acquisition. Five additional fits, 626 unseen TLT dates, zero eligible cohorts. |

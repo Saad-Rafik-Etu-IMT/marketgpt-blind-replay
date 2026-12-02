@@ -1,5 +1,7 @@
 # Blind Replay Bench
 
+**Current research laboratory** · [Run the lab](docs/research/LOCAL_LAB_GUIDE.md) · [SPY and control results](docs/research/DEVELOPMENT_RESULTS.md) · [Product audit](docs/engineering/PRODUCT_AUDIT.md) · [Validation and benchmarks](docs/engineering/VALIDATION.md). Historical milestones below describe the revisions on which they were recorded.
+
 **Research laboratory:** the home page now opens the automated campaign
 workspace. See [the current specification](docs/research/MASTER_SPECIFICATION.md),
 [research protocol](docs/research/RESEARCH_PROTOCOL.md),

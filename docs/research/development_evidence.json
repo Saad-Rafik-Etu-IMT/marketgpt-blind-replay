@@ -1,0 +1,639 @@
+{
+  "training_revision": "30627e88f844b0515e37567e73c03658dbbcbdb2",
+  "evaluation_revision": "3c0613a9d901ce2658e6bd8feb6a2e3a05bfd4b0",
+  "retrieval": {
+    "retrieved_at": "2026-12-01T19:48:01.430363Z",
+    "source_version": "1.8.0",
+    "requested_end": "2019-12-31"
+  },
+  "csv_sha256": "6c42ae32583ec0ffa6cabdd63ff63b3de690af4261da4dd23edfab73b929426c",
+  "campaigns": [
+    {
+      "campaign": "11111111-0000-4000-8000-000000000001",
+      "spec": {
+        "spec": {
+          "name": "Synthetic positive control",
+          "profile": "research",
+          "sources": [
+            "synthetic_signal"
+          ],
+          "primary_asset": null,
+          "held_out_assets": [],
+          "walk_forward_folds": null,
+          "rolling_train_dates": null,
+          "feature_profiles": [
+            "returns_only_v1"
+          ],
+          "presets": [
+            "small"
+          ],
+          "targets": [
+            "direction_binary_v1"
+          ],
+          "context": "own_partition",
+          "scaler": "standard",
+          "epochs": 8,
+          "seeds": null,
+          "report_validation": false,
+          "max_minutes": null,
+          "search": null,
+          "auto_evaluate": true,
+          "device": "cpu"
+        },
+        "fingerprint": "7b1bb30feed8e3b082dc62cc830ea7c9bb742fdb33beb83fce55a385f92c8e0e"
+      },
+      "source": {
+        "SYN_A": {
+          "fingerprint": "e46c496f693e7c75d92d5735b412bca2892fe66e180e00311131876bf4bc2c5c",
+          "first": "2005-01-03",
+          "last": "2019-12-31",
+          "rows": 3912
+        },
+        "SYN_B": {
+          "fingerprint": "d315e742932437ff2359d0e920d33ef02c4b16780723b7edde1b2bc11e177e83",
+          "first": "2005-01-03",
+          "last": "2019-12-31",
+          "rows": 3912
+        }
+      },
+      "runs": 5,
+      "sum_fit_seconds": 0.77,
+      "profiles": [
+        {
+          "profile": "returns_only_v1",
+          "rows": 1302,
+          "dataset": "e553e9bdb434c6f31a882a7a8aec049e9e5a242c04d18fded92410b4b302e44a",
+          "effective_lookback": 64,
+          "log_loss": 0.4639393724614839,
+          "per_seed_loss": {
+            "0": 0.48589869061764934,
+            "1": 0.47954505284938326,
+            "2": 0.48837545441908414,
+            "3": 0.48008987508730866,
+            "4": 0.46227627156925327
+          },
+          "baseline": "logistic_regression",
+          "baseline_loss": 0.4412016805749318,
+          "comparison": {
+            "mean_difference": 0.02273769188655208,
+            "interval_95": [
+              0.012087904119952244,
+              0.03252096736473851
+            ],
+            "verdict": "worse",
+            "rows": 1302,
+            "dates": 651,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 3,
+              "interval": [
+                0.01022395438207692,
+                0.03437012126724614
+              ],
+              "resamples": 2400,
+              "verdict": "worse"
+            }
+          },
+          "vs_returns_only": null,
+          "eligible": 0
+        }
+      ]
+    },
+    {
+      "campaign": "11111111-0000-4000-8000-000000000002",
+      "spec": {
+        "spec": {
+          "name": "Synthetic negative control",
+          "profile": "research",
+          "sources": [
+            "synthetic"
+          ],
+          "primary_asset": null,
+          "held_out_assets": [],
+          "walk_forward_folds": null,
+          "rolling_train_dates": null,
+          "feature_profiles": [
+            "returns_only_v1"
+          ],
+          "presets": [
+            "small"
+          ],
+          "targets": [
+            "direction_binary_v1"
+          ],
+          "context": "own_partition",
+          "scaler": "standard",
+          "epochs": 8,
+          "seeds": null,
+          "report_validation": false,
+          "max_minutes": null,
+          "search": null,
+          "auto_evaluate": true,
+          "device": "cpu"
+        },
+        "fingerprint": "b6c459a9d9a6de539d227f7e27c51a7e4c14f452ad589cb94e6ea3cd327020fb"
+      },
+      "source": {
+        "SYN_A": {
+          "fingerprint": "b2770bafee85f862ddee65f3c291e93acd10b2a5a7d016035b1d1b52e6874e97",
+          "first": "2005-01-03",
+          "last": "2019-12-31",
+          "rows": 3912
+        },
+        "SYN_B": {
+          "fingerprint": "68af8b240a444596498d17d7f42225abc1349fa7a85161307cb7c24290e71587",
+          "first": "2005-01-03",
+          "last": "2019-12-31",
+          "rows": 3912
+        }
+      },
+      "runs": 5,
+      "sum_fit_seconds": 0.71,
+      "profiles": [
+        {
+          "profile": "returns_only_v1",
+          "rows": 1302,
+          "dataset": "25139279c81a978cb97f7ff268c3cf83b0ee2fb3f617a3ecc1f1fe296e6ae8c1",
+          "effective_lookback": 64,
+          "log_loss": 0.7003534285827346,
+          "per_seed_loss": {
+            "0": 0.7251437035620092,
+            "1": 0.7116968442478991,
+            "2": 0.7410991769112455,
+            "3": 0.7128607304955373,
+            "4": 0.7049177716162391
+          },
+          "baseline": "class_frequency",
+          "baseline_loss": 0.6928480696055479,
+          "comparison": {
+            "mean_difference": 0.007505358977186731,
+            "interval_95": [
+              0.001090798523859526,
+              0.013448007938103322
+            ],
+            "verdict": "worse",
+            "rows": 1302,
+            "dates": 651,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 3,
+              "interval": [
+                -1.8980434528372998e-05,
+                0.015108464068049771
+              ],
+              "resamples": 2400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "vs_returns_only": null,
+          "eligible": 0
+        }
+      ]
+    },
+    {
+      "campaign": "11111111-0000-4000-8000-000000000003",
+      "spec": {
+        "spec": {
+          "name": "Feature family ablation",
+          "profile": "research",
+          "sources": [
+            "SPY"
+          ],
+          "primary_asset": null,
+          "held_out_assets": [],
+          "walk_forward_folds": null,
+          "rolling_train_dates": null,
+          "feature_profiles": [
+            "returns_only_v1",
+            "returns_plus_trend",
+            "returns_plus_volatility",
+            "returns_plus_price_structure",
+            "returns_plus_volume",
+            "returns_plus_statistics"
+          ],
+          "presets": [
+            "small"
+          ],
+          "targets": [
+            "direction_binary_v1"
+          ],
+          "context": "own_partition",
+          "scaler": "standard",
+          "epochs": 8,
+          "seeds": null,
+          "report_validation": false,
+          "max_minutes": null,
+          "search": null,
+          "auto_evaluate": true,
+          "device": "cpu"
+        },
+        "fingerprint": "fbd6d0fa7bbaacfeabc7aba7c894ed646f0a1ecf5b5b761ce4357dc9ff811998"
+      },
+      "source": {
+        "SPY": {
+          "fingerprint": "e22eac650640c8f8b0c7a9e0cc9bb9a6ffe024e8604a7e93df8b9711f7f21f70",
+          "first": "1993-01-29",
+          "last": "2019-12-31",
+          "rows": 6780
+        }
+      },
+      "runs": 30,
+      "sum_fit_seconds": 4.74,
+      "profiles": [
+        {
+          "profile": "returns_only_v1",
+          "rows": 419,
+          "dataset": "6e304092db56acab14d8f3c049ea19241f3253ad288c4dabfcea4ae3d8a0a554",
+          "effective_lookback": 271,
+          "log_loss": 0.6909076050959074,
+          "per_seed_loss": {
+            "0": 0.6958043260159218,
+            "1": 0.6921257330631071,
+            "2": 0.7069662350334545,
+            "3": 0.7168800756939633,
+            "4": 0.7060169565921467
+          },
+          "baseline": "decision_stump",
+          "baseline_loss": 0.685740547199675,
+          "comparison": {
+            "mean_difference": 0.005167057896232349,
+            "interval_95": [
+              -0.006492292849029823,
+              0.016804030524247327
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.01317964677346165,
+                0.024283737630059053
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "vs_returns_only": null,
+          "eligible": 0
+        },
+        {
+          "profile": "returns_plus_trend",
+          "rows": 419,
+          "dataset": "8dbf2ae3e17e19e3ce6e571a4985763bae63b13abd675b1f97db6e311e2fbf53",
+          "effective_lookback": 271,
+          "log_loss": 0.6937594860134738,
+          "per_seed_loss": {
+            "0": 0.6976330798221517,
+            "1": 0.7072421159268161,
+            "2": 0.7134737777486138,
+            "3": 0.7059356502016788,
+            "4": 0.705771141144533
+          },
+          "baseline": "class_frequency",
+          "baseline_loss": 0.6875591174846407,
+          "comparison": {
+            "mean_difference": 0.00620036852883306,
+            "interval_95": [
+              -0.005907831340554489,
+              0.0176766677707135
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.012431853800811054,
+                0.022754832456101895
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "vs_returns_only": {
+            "mean_difference": 0.0028518809175663903,
+            "interval_95": [
+              -0.009155148412298765,
+              0.014584866984784544
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.01695597949165237,
+                0.021294605429547853
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "eligible": 0
+        },
+        {
+          "profile": "returns_plus_volatility",
+          "rows": 419,
+          "dataset": "0df9a71dd3591d2799de772ca7827cd0fb83ac64313223b1789f7f0a832b43fa",
+          "effective_lookback": 271,
+          "log_loss": 0.6947961695480055,
+          "per_seed_loss": {
+            "0": 0.697724381909689,
+            "1": 0.706820534464217,
+            "2": 0.7127471160983285,
+            "3": 0.7091703559801338,
+            "4": 0.7064364719381407
+          },
+          "baseline": "decision_stump",
+          "baseline_loss": 0.685740547199675,
+          "comparison": {
+            "mean_difference": 0.00905562234833041,
+            "interval_95": [
+              -0.003425923649948309,
+              0.02083674116727536
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.010947103680643682,
+                0.026627416453092686
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "vs_returns_only": {
+            "mean_difference": 0.0038885644520980623,
+            "interval_95": [
+              -0.007500114256503233,
+              0.014798061653792638
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.014208266836221995,
+                0.020944498409972433
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "eligible": 0
+        },
+        {
+          "profile": "returns_plus_price_structure",
+          "rows": 419,
+          "dataset": "7181a0fcf071b8b97bde00e8d2f9989b94258a2efb02c55eff4c5daef961157d",
+          "effective_lookback": 271,
+          "log_loss": 0.6899458674523774,
+          "per_seed_loss": {
+            "0": 0.6864459761734414,
+            "1": 0.7081685004323445,
+            "2": 0.7097788658635279,
+            "3": 0.6978717005192732,
+            "4": 0.7104911541066645
+          },
+          "baseline": "decision_stump",
+          "baseline_loss": 0.685740547199675,
+          "comparison": {
+            "mean_difference": 0.00420532025270238,
+            "interval_95": [
+              -0.006801475052045189,
+              0.014856908459976436
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.013348416555687992,
+                0.02023723034999454
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "vs_returns_only": {
+            "mean_difference": -0.0009617376435299688,
+            "interval_95": [
+              -0.01262946871641889,
+              0.010158115442989833
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.02059898457214627,
+                0.01635562583171787
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "eligible": 0
+        },
+        {
+          "profile": "returns_plus_volume",
+          "rows": 419,
+          "dataset": "33c2f921791636400dab0d56f43c6544a820181a7219534d3581e4c7f0d8525a",
+          "effective_lookback": 271,
+          "log_loss": 0.6949471358264079,
+          "per_seed_loss": {
+            "0": 0.7017023168855857,
+            "1": 0.6978852151238611,
+            "2": 0.7066624227713838,
+            "3": 0.7224551593867194,
+            "4": 0.7152616241983668
+          },
+          "baseline": "decision_stump",
+          "baseline_loss": 0.685740547199675,
+          "comparison": {
+            "mean_difference": 0.009206588626732787,
+            "interval_95": [
+              -0.0025038180892017225,
+              0.020999667277528816
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.009416584819254125,
+                0.027764076862613694
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "vs_returns_only": {
+            "mean_difference": 0.004039530730500437,
+            "interval_95": [
+              -0.005177282444837244,
+              0.013062483625206163
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.010217377785803033,
+                0.017719047244809518
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "eligible": 0
+        },
+        {
+          "profile": "returns_plus_statistics",
+          "rows": 419,
+          "dataset": "18b7e3c3922dd0c854acfe32128eb8ce12a1ad95f6054b5faa2e383091838c40",
+          "effective_lookback": 271,
+          "log_loss": 0.6977282353611892,
+          "per_seed_loss": {
+            "0": 0.7068505535873354,
+            "1": 0.7000982786683934,
+            "2": 0.7034417888408299,
+            "3": 0.721457854935382,
+            "4": 0.724872478801988
+          },
+          "baseline": "decision_stump",
+          "baseline_loss": 0.685740547199675,
+          "comparison": {
+            "mean_difference": 0.011987688161514198,
+            "interval_95": [
+              -0.0004819922727467998,
+              0.024701449412140628
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.007134215342443063,
+                0.03156414935120141
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "vs_returns_only": {
+            "mean_difference": 0.006820630265281849,
+            "interval_95": [
+              -0.0026811819651256204,
+              0.01598969974411652
+            ],
+            "verdict": "no measurable difference",
+            "rows": 419,
+            "dates": 419,
+            "block": 10,
+            "familywise": {
+              "method": "Bonferroni date-block percentile intervals",
+              "family_size": 23,
+              "interval": [
+                -0.008580674048005488,
+                0.021153198435738076
+              ],
+              "resamples": 18400,
+              "verdict": "no measurable difference"
+            }
+          },
+          "eligible": 0
+        }
+      ]
+    }
+  ],
+  "replay": {
+    "profile": {
+      "profile_id": "benchmark-v2",
+      "status": "provisional",
+      "note": "benchmark-v1 costs and risk limits plus a cash reserve applied before cost-aware all-in sizing. Experimental settings shared by every player; not realistic cost or risk estimates, not a safety or execution guarantee.",
+      "initial_cash": 100000.0,
+      "fee_per_unit": 0.0,
+      "spread_bps": 1.0,
+      "cash_reserve_fraction": 0.005,
+      "risk_limits": {
+        "max_drawdown_pct": 100.0,
+        "max_risk_per_trade_pct": 100.0,
+        "max_open_positions": 1,
+        "max_exposure_pct": 100.0
+      }
+    },
+    "run": "returns_only_v1__small__s0",
+    "players": [
+      {
+        "player": "Registered MLP",
+        "decisions": 419,
+        "gain": -0.010130583008844396,
+        "horizon_gain": -0.010130583008844396,
+        "max_drawdown": 0.2114130256647465,
+        "fees": 0.0,
+        "outcomes": {
+          "filled": 182,
+          "no order": 228,
+          "rejected": 9
+        }
+      },
+      {
+        "player": "ma_crossover_20_50",
+        "decisions": 419,
+        "gain": 0.14786435034300505,
+        "horizon_gain": 0.14590523184737214,
+        "max_drawdown": 0.08996560809000718,
+        "fees": 0.0,
+        "outcomes": {
+          "no order": 412,
+          "filled": 7
+        }
+      },
+      {
+        "player": "buy_and_hold",
+        "decisions": 419,
+        "gain": 0.25228383860335524,
+        "horizon_gain": 0.25015083385071346,
+        "max_drawdown": 0.19226605064678987,
+        "fees": 0.0,
+        "outcomes": {
+          "filled": 1,
+          "no order": 418
+        }
+      }
+    ]
+  }
+}
