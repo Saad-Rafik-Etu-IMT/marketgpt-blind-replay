@@ -5,7 +5,7 @@
 | Gate | Result | Scope |
 |---|---|---|
 | Before changing critical components | 995 backend tests passed, eight skipped, 94.07% statement coverage; 42 frontend unit tests passed | Original branch, prior to installing optional CPU Torch. TypeScript and production build also passed. |
-| Final Python suite | **1,024 passed**, 93.48% statement coverage (85% gate), 12 warnings, 139.32 s | Linux, Python 3.12.14, NumPy 2.5.1, optional CPU PyTorch. Includes gradient, checkpoint, split, source, broker, target-alignment, risk, reporting and API tests. |
+| Final Python suite | **1,024 passed**, 93.48% statement coverage (85% gate), 12 warnings, 139.32 s | Linux, Python 3.12.16, NumPy 2.5.1, optional CPU PyTorch. Includes gradient, checkpoint, split, source, broker, target-alignment, risk, reporting and API tests. |
 | Causality challenge | Passed | Fit a registered multi-head model on the synthetic campaign, mutate future prices in both assets, rebuild using the saved dataset spec. Earlier outputs matched exactly across every head and sampled decisions including probabilities matched. Later feature arrays changed. |
 | Frontend | 42 unit tests passed; 12 Chromium end-to-end tests passed in 2.6 minutes; typecheck, ESLint and Next.js production build passed | Desktop and responsive cockpit. Browser gate includes separate CSV import-to-training and campaign-to-replay workflows. |
 | SQLite migration and style | Alembic upgrade to head and check passed; no new upgrade operations. Ruff passed. | Local database; no schema migration necessary for the new file-based artifacts. |
