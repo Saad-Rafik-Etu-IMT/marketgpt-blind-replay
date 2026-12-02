@@ -175,7 +175,7 @@ export function scientificFinding(entry: EvaluationEntry) {
       ? "Model has lower measured loss"
       : lo > 0
         ? "Baseline has lower measured loss"
-        : "No measurable difference";
+        : "Predictive advantage remains uncertain";
   return {
     headline,
     comparison,

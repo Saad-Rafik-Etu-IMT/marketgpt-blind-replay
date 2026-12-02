@@ -35,6 +35,7 @@ export function EvaluationView({
   changeEntry,
   run,
   autoEvaluating = false,
+  trainingState,
   explanation = false,
   runs = [],
   onReplayCase,
@@ -45,6 +46,7 @@ export function EvaluationView({
   changeEntry: (entry: EvaluationEntry) => void;
   run?: Run;
   autoEvaluating?: boolean;
+  trainingState?: string;
   explanation?: boolean;
   runs?: Run[];
   onReplayCase?: (row: PredictionCase) => void;
@@ -71,6 +73,7 @@ export function EvaluationView({
       setBusy(false);
     }
   }
+  const canEvaluate = ["complete", "complete_with_failures"].includes(trainingState ?? "") && runs.some(candidate => candidate.state === "complete");
   const report = query.data;
   const selected = chooseEntry(report?.results ?? [], entry, run);
   const matching =
@@ -110,7 +113,7 @@ export function EvaluationView({
       </p>
       <button
         className="bench-button primary-action"
-        disabled={busy || autoEvaluating}
+        disabled={!canEvaluate || busy || autoEvaluating}
         onClick={() => void evaluate()}
       >
         {busy || autoEvaluating
@@ -128,7 +131,7 @@ export function EvaluationView({
         <p className="muted">
           {query.isPending
             ? "Loading saved evaluation…"
-            : "No evaluation recorded for this partition."}
+            : !canEvaluate ? "A finished campaign with a completed run is required to generate a report." : query.error && !String(query.error).includes("No evaluation for this part") ? String(query.error) : "No evaluation recorded for this partition."}
         </p>
       )}
       {report && (

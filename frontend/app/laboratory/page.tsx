@@ -25,6 +25,7 @@ import {
   entryKey,
   chooseEntry,
 } from "@/lib/research/product-context";
+import { CampaignRegistry } from "@/components/research/CampaignRegistry";
 import { ImportSource } from "@/components/research/ImportSource";
 import { FindingSummary } from "@/components/research/ProductEvidence";
 import { Presentation } from "@/components/research/LaboratoryPresentation";
@@ -50,6 +51,14 @@ export default function Laboratory() {
     client = useQueryClient();
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
+  const [contextOpen, setContextOpen] = useState(true);
+  useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 760px)");
+    const update = () => setContextOpen(!mobile.matches);
+    update();
+    mobile.addEventListener("change", update);
+    return () => mobile.removeEventListener("change", update);
+  }, []);
   const active =
     laboratories.find((x) => x === params.get("tab")) ?? "Overview";
   const part =
@@ -192,14 +201,8 @@ export default function Laboratory() {
     );
   return (
     <div className="research-stack laboratory">
-      <section className="bench-panel lab-context">
-        <div className="section-heading context-heading">
-          <div>
-            <p className="eyebrow">Current workspace</p>
-            <h2>{detail.data?.spec.name ?? "Choose a research campaign"}</h2>
-          </div>
-          <span className="bench-badge">Development workspace</span>
-        </div>
+      {(id || !!inventory.data?.length) && <details className="bench-panel lab-context" open={contextOpen} onToggle={event => setContextOpen(event.currentTarget.open)}>
+        <summary className="context-summary">Campaign selection <span>{detail.data?.spec.name}</span></summary>
         <div className="context-fields">
           <label>
             Selected campaign
@@ -216,7 +219,7 @@ export default function Laboratory() {
               ))}
             </select>
           </label>
-          <label>
+          {active !== "Data" && <label>
             Selected run
             <select
               value={run}
@@ -230,7 +233,7 @@ export default function Laboratory() {
                 </option>
               ))}
             </select>
-          </label>
+          </label>}
           {(active === "Evaluation" ||
             active === "Explainability" ||
             active === "Replay") && (
@@ -245,7 +248,7 @@ export default function Laboratory() {
               </select>
             </label>
           )}
-          {active === "Replay" && (
+          {active === "Replay" && selectedRun && detail.data?.spec.targets.includes("direction_binary_v1") && (
             <label>
               Replay asset
               <select
@@ -259,6 +262,21 @@ export default function Laboratory() {
             </label>
           )}
         </div>
+        {detail.data && (
+          <div className="lab-context-meta">
+            <span>{humanLabel(detail.data.spec.profile)}</span>
+            <span>{detail.data.spec.sources.map(humanLabel).join(", ")}</span>
+            <span>
+              {humanLabel(detail.data.status.state)} · {detail.data.status.done}
+              /{detail.data.status.total} runs
+            </span>
+            <details>
+              <summary>Experiment identity</summary>
+              <code>{detail.data.fingerprint}</code>
+            </details>
+          </div>
+        )}
+      </details>}
         {(inventory.error ||
           catalogue.error ||
           sources.error ||
@@ -274,133 +292,30 @@ export default function Laboratory() {
             )}
           </p>
         )}
-        {detail.data && (
-          <div className="lab-context-meta">
-            <span>{humanLabel(detail.data.spec.profile)}</span>
-            <span>{detail.data.spec.sources.map(humanLabel).join(", ")}</span>
-            <span>
-              {humanLabel(detail.data.status.state)} · {detail.data.status.done}
-              /{detail.data.status.total} runs
-            </span>
-            <details>
-              <summary>Experiment identity</summary>
-              <code>{detail.data.fingerprint}</code>
-            </details>
-          </div>
-        )}
-      </section>
+
       {active === "Overview" && (
         <>
-          <section className="bench-panel">
-            <p className="eyebrow">Research question</p>
-            <h2>Does financial AI add measurable predictive value?</h2>
-            <p className="lead-copy">
-              Compare causal model inputs and architectures against simple
-              statistical baselines, validate over chronological folds, and
-              replay the exact registered model through the deterministic
-              broker.
-            </p>
-            {result && (
-              <FindingSummary
-                entry={result}
-                part={part}
-                onOpen={() => navigate("Evaluation")}
-              />
-            )}
-            {!result && (
-              <p className="muted">
-                No matching evaluation evidence yet. Train a campaign and
-                generate its development report to see the first finding here.
-              </p>
-            )}
-            <div className="metric-strip">
-              <div>
-                <span>Saved campaigns</span>
-                <strong>{inventory.data?.length ?? 0}</strong>
-              </div>
-              <div>
-                <span>Available feature profiles</span>
-                <strong>
-                  {catalogue.data?.feature_profiles.filter((x) => x.available)
-                    .length ?? "—"}
-                </strong>
-              </div>
-              <div>
-                <span>Prediction tasks</span>
-                <strong>{catalogue.data?.targets.length ?? "—"}</strong>
-              </div>
-              <div>
-                <span>Evaluation scope</span>
-                <strong>Development</strong>
+          {(id || inventory.data) && <section className="bench-panel workspace-brief">
+            <div className="brief-main">
+              <h2>{detail.data?.spec.name ?? (id ? "Selected campaign" : "Start a research campaign")}</h2>
+              <p>{detail.data?.spec.hypothesis || (id
+                ? (detail.data ? detail.data.spec.sources.map(humanLabel).join(", ") + " · " + detail.data.spec.targets.map(humanLabel).join(", ") : "Loading campaign details…")
+                : "Choose data, train a model and test whether it improves on a simple baseline.")}</p>
+              <div className="bench-actions">
+                {id && <button className="bench-button primary-action" onClick={() => navigate(selectedRun ? "Evaluation" : "Training")}>{selectedRun ? "Inspect evidence" : "Open campaign monitor"}</button>}
+                <button className={id ? "bench-button" : "bench-button primary-action"} onClick={() => navigate("Training", "", "")}>Configure training</button>
+                {!id && <button className="bench-button" onClick={() => navigate("Data")}>Inspect data sources</button>}
               </div>
             </div>
-            <div className="bench-actions">
-              <button
-                className="bench-button primary-action"
-                onClick={() => navigate("Training")}
-              >
-                Configure training
-              </button>
-              <button
-                className="bench-button"
-                onClick={() => navigate("Evaluation")}
-              >
-                Inspect evidence
-              </button>
-              <button
-                className="bench-button"
-                onClick={() => patch({ mode: "present", step: 0 })}
-              >
-                Start presentation
-              </button>
-            </div>
-          </section>
-          <section className="bench-panel">
-            <div className="section-heading">
-              <h2>Campaign registry</h2>
-              <button className="bench-button" onClick={() => void dispatch()}>
-                Dispatch waiting queue
-              </button>
-            </div>
-            {!inventory.data?.length ? (
-              <p className="muted">
-                No campaigns yet. Start with a synthetic positive or negative
-                control to verify the pipeline.
-              </p>
-            ) : (
-              <div className="lab-table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Profile</th>
-                      <th>State</th>
-                      <th>Runs</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {inventory.data.map((c) => (
-                      <tr key={c.id}>
-                        <td>
-                          <button
-                            className="bench-button"
-                            onClick={() => navigate("Training", c.id, "")}
-                          >
-                            {c.name}
-                          </button>
-                        </td>
-                        <td>{c.profile}</td>
-                        <td>{humanLabel(c.state)}</td>
-                        <td>
-                          {c.done}/{c.total}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+            <dl className="workspace-counts">
+              <div><dt>Saved campaigns</dt><dd>{inventory.data?.length ?? "—"}</dd></div>
+              <div><dt>Running</dt><dd>{inventory.data?.filter(c => c.state === "running").length ?? "—"}</dd></div>
+              <div><dt>Queued</dt><dd>{inventory.data?.filter(c => c.state === "queued").length ?? "—"}</dd></div>
+            </dl>
+          </section>}
+          {result && <FindingSummary entry={result} part={part} onOpen={() => navigate("Evaluation")} />}
+          <CampaignRegistry campaigns={inventory.data} pending={inventory.isPending} failed={inventory.isError}
+            selected={id} open={campaign => navigate("Training", campaign, "")} dispatch={() => void dispatch()} />
           {id && (
             <details className="bench-panel">
               <summary>Protected final evaluation protocol</summary>
@@ -430,6 +345,8 @@ export default function Laboratory() {
           )}
         </>
       )}
+      {(active === "Data" || active === "Training") && (!catalogue.data || !sources.data) && !catalogue.error && !sources.error &&
+        <p role="status" className="bench-panel">Loading data sources and campaign options…</p>}
       {active === "Data" && catalogue.data && sources.data && (
         <DataView
           catalogue={catalogue.data}
@@ -477,6 +394,7 @@ export default function Laboratory() {
             entry={entry}
             changeEntry={selectEntry}
             run={evidenceRun}
+            trainingState={detail.data?.status.state}
             autoEvaluating={detail.data?.status.evaluation_state === "running"}
             explanation={active === "Explainability"}
             runs={runs.data ?? []}
@@ -492,10 +410,19 @@ export default function Laboratory() {
         ) : (
           <section className="bench-panel">
             <h2>No campaign selected</h2>
-            <p>Train a model before opening evaluation evidence.</p>
+            <p>Choose a saved campaign or train a model to inspect its evidence.</p>
+            <button className="bench-button primary-action" onClick={() => navigate("Training", "", "")}>Configure training</button>
           </section>
         ))}
-      {active === "Replay" && (
+      {active === "Replay" && (!selectedRun || (detail.data && !detail.data.spec.targets.includes("direction_binary_v1"))) && (
+        <section className="bench-panel">
+          <h2>{selectedRun ? "This campaign uses a predictive target" : "Choose a model to replay"}</h2>
+          <p>{selectedRun ? "The replay policy requires a binary next-open direction prediction. This campaign’s predictions are available in Evaluation." :
+            "Replay uses a completed model checkpoint. Select a campaign and run above, or open Training."}</p>
+          <button className="bench-button primary-action" onClick={() => navigate(selectedRun ? "Evaluation" : "Training")}>{selectedRun ? "Open evaluation" : "Open training"}</button>
+        </section>
+      )}
+      {active === "Replay" && selectedRun && detail.data?.spec.targets.includes("direction_binary_v1") && (
         <>
           <ReplayView
             key={id + selectedRun + part + asset}
