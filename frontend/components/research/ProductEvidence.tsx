@@ -12,7 +12,8 @@ export function FindingSummary({
   onOpen?: () => void;
 }) {
   const finding = scientificFinding(entry),
-    interval = finding.comparison?.interval_95;
+    family = finding.comparison?.familywise,
+    interval = family?.interval ?? finding.comparison?.interval_95;
   return (
     <section
       className={`finding-card finding-${finding.tone}`}
@@ -23,7 +24,7 @@ export function FindingSummary({
       <p>
         {humanLabel(entry.preset)} with{" "}
         {humanLabel(entry.feature_profile).toLowerCase()} was compared with{" "}
-        {finding.baseline} using {entry.loss} (lower is better).
+        {finding.baseline} using {entry.loss.replaceAll("_", " ")}. Lower values are better.
       </p>
       <dl className="finding-values">
         <div>
@@ -31,23 +32,22 @@ export function FindingSummary({
           <dd>{numberText(entry.ensemble.loss)}</dd>
         </div>
         <div>
-          <dt>95% paired interval</dt>
+          <dt>Baseline loss</dt>
+          <dd>{numberText(entry.baselines[entry.strongest_baseline]?.loss)}</dd>
+        </div>
+        <div>
+          <dt>Loss difference · model minus baseline</dt>
+          <dd>{numberText(finding.comparison?.mean_difference)}</dd>
           <dd>
-            {interval
+            <small>{family ? "Adjusted 95% interval" : "Pointwise 95% interval"}</small>
+            {interval && interval.every(v => v !== null)
               ? `[${numberText(interval[0])}, ${numberText(interval[1])}]`
               : "Unavailable"}
           </dd>
         </div>
-        <div>
-          <dt>Evidence</dt>
-          <dd>
-            {entry.rows.toLocaleString()} rows · {entry.seeds.length} seeds
-          </dd>
-        </div>
       </dl>
       <p className="muted">
-        Difference is model minus baseline. An interval crossing zero is not
-        proof of equivalence; this is not final test evidence.
+        {entry.rows.toLocaleString()} observations · {entry.seeds.length} seeds. {family ? `The correction covers ${family.family_size} planned contrasts.` : "This archived interval is unadjusted for multiple comparisons."} An interval spanning zero leaves the comparison inconclusive.
       </p>
       {onOpen && (
         <button className="bench-button" onClick={onOpen}>

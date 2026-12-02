@@ -225,7 +225,7 @@ def test_ablation_categories_are_known_in_advance():
     index = pd.DataFrame({"asset": "A", "date": DATES[:n], "bar": np.arange(n)})
     ref_rows = 0.69 + RNG.normal(0, 0.05, n)
     spec = SimpleNamespace(
-        feature_profiles=("returns_only_v1", "signal", "noise", "mixed")
+        feature_profiles=("returns_only_v1", "signal", "noise", "mixed"), resolved_seeds=(0, 1, 2)
     )
 
     def seeds(delta):
@@ -385,7 +385,7 @@ def test_evaluation_refusals(finished, tmp_path):
 def test_api_evaluate_and_read(finished, monkeypatch):
     data, folder = finished
     monkeypatch.setattr(routes_experiments, "data_dir", lambda: data)
-    monkeypatch.setattr(routes_experiments, "worker", None)
+    monkeypatch.setattr(routes_experiments, "workers", {})
     client = TestClient(create_app())
     response = client.post(f"/api/experiments/{folder.name}/evaluate")
     assert response.status_code == 200 and response.json()["results"] == 6
@@ -408,5 +408,43 @@ def test_api_evaluate_and_read(finished, monkeypatch):
     write_spec(queued, ExperimentSpec(**SPEC))
     assert client.post(f"/api/experiments/{queued.name}/evaluate").status_code == 409
     monkeypatch.setattr(routes_experiments, "_running", lambda: True)
-    monkeypatch.setattr(routes_experiments, "active_id", folder.name)
     assert client.post(f"/api/experiments/{folder.name}/evaluate").status_code == 409
+
+
+def test_future_mutation_preserves_registered_predictions_and_decisions(finished):
+    from src.datasets import DatasetSpec, build_dataset
+    from src.experiments.models import load_run_model
+    from src.experiments.replay import RegisteredPlayer
+    from src.experiments.sources import synthetic_frames
+    from src.services.study_artifacts import read_json
+
+    _, folder = finished
+    report = read_json(next((folder / "runs").glob("returns_plus_volatility*.json")))
+    model = load_run_model(folder, report)
+    frames = synthetic_frames()
+    manifest = read_json(folder / "datasets" / (report["feature_profile"] + "__direction_binary_v1.json"))
+    spec = DatasetSpec.model_validate(manifest["spec"])
+
+    def predictions():
+        ds = build_dataset(frames, spec).parts["validation"]
+        player = RegisteredPlayer(model)
+        cut = pd.Timestamp("2019-01-02")
+        early = ds.x_raw[pd.to_datetime(ds.index["date"]) <= cut]
+        later = ds.x_raw[pd.to_datetime(ds.index["date"]) > cut]
+        decisions = []
+        for row in early[::25]:
+            player.row = row[None, :]
+            decisions.append(player.decide(None))
+        return model.predict_raw_features(early), decisions, later
+
+    before, decisions, later = predictions()
+    for frame in frames.values():
+        mask = frame.index > "2019-01-02"
+        factors = np.linspace(1.05, 2, mask.sum())
+        for column in ("open", "high", "low", "close", "adjusted_close"):
+            frame.loc[mask, column] *= factors
+    after, changed_decisions, changed_later = predictions()
+    assert len(decisions) > 5 and changed_decisions == decisions
+    for target in before:
+        np.testing.assert_array_equal(before[target], after[target])
+    assert not np.array_equal(later, changed_later)

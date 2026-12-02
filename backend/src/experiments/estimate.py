@@ -25,7 +25,7 @@ TRAIN_SHARE = (
 def estimate(spec: ExperimentSpec, rows_per_source: dict[str, int]) -> dict[str, Any]:
     rows = int(sum(rows_per_source.get(s, 0) for s in spec.sources) * TRAIN_SHARE)
     runs, total_ops = [], 0.0
-    folds = spec.experiment_profile.walk_forward_folds
+    folds = spec.fold_count
     for run in spec.runs():
         columns = len(
             DEFAULT_REGISTRY.columns(get_profile(run.feature_profile).features)
@@ -45,17 +45,25 @@ def estimate(spec: ExperimentSpec, rows_per_source: dict[str, int]) -> dict[str,
             * (1 + folds)
             * (16 if run.preset in TRANSFORMERS else 1)
         )
+        # Conservative admission bound includes every full fit plus its pilot.
+        if spec.search and spec.search.method in {"successive_halving", "bayesian"}:
+            ops *= 1 + max(1, epochs // 3) / epochs
         total_ops += ops
         runs.append(
             {"key": run.key, "inputs": columns, "parameters": params, "epochs": epochs}
         )
     seconds = total_ops / OPERATIONS_PER_SECOND
+    budget = (
+        min(MAX_ESTIMATED_SECONDS, spec.max_minutes * 60)
+        if spec.max_minutes
+        else MAX_ESTIMATED_SECONDS
+    )
     return {
         "runs": len(runs),
         "training_rows_estimate": rows,
         "estimated_seconds": round(seconds, 1),
-        "within_budget": seconds <= MAX_ESTIMATED_SECONDS,
-        "budget_seconds": MAX_ESTIMATED_SECONDS,
+        "within_budget": seconds <= budget,
+        "budget_seconds": budget,
         "per_run": runs,
         "note": "order of magnitude; early stopping usually ends runs sooner",
     }

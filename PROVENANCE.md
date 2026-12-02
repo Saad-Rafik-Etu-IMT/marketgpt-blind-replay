@@ -342,3 +342,8 @@ reviewed by a team member before merge.
 | T5 configurable MLP (2026-11-20) | `backend/src/ai/mlp/` (all files), `min_horizon` option in `backend/src/datasets/builder.py`, `backend/tests/test_mlp.py`, `docs/mlp.md`; README status row and link | Added; `learning/mlp/` unchanged (team decision, option 1) |
 | T6 experiment orchestration (2026-11-20) | `backend/src/experiments/` (all files), `backend/src/api/routes_experiments.py`, router registration in `backend/src/main.py` (2 lines), `on_epoch` callback in `backend/src/ai/mlp/train.py`, `backend/tests/test_experiments.py`, `docs/experiments.md`; README status row and link | Added; `/api/studies`, `run_study.py` and saved studies unchanged |
 | T7 scientific evaluation (2026-11-20) | `backend/src/evaluation/` (all files), evaluate routes in `backend/src/api/routes_experiments.py`, `record_validation_read` helper in `backend/src/experiments/runner.py`, `backend/tests/test_evaluation.py`, `docs/evaluation.md`; README status row and link | Added; no pre-existing project code modified |
+
+
+## Scientific-hardening contribution
+
+Codex assisted with the infrastructure, regression tests, data acquisition controls, evaluation adapters, experiment execution, interface and documentation on PR 13. The branch diff and [ledger](docs/engineering/IMPLEMENTATION_LEDGER.md) identify the changes. The SPY and control results were computed locally. Scientific and academic review remain with the student team.

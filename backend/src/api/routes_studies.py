@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from src.config import BACKEND_DIR, get_settings
 from src.eval.human_explanations import Responses, score_responses
+from src.experiments.sources import checked_source
 from src.services.local_explanation import explain_facts
 from src.services.study_artifacts import overview_runs, read_json, run_keys, write_json
 
@@ -122,7 +123,13 @@ def start(config: StudyConfig):
     if config.source != "synthetic":
         if config.source not in sources():
             raise HTTPException(422, "Unknown local dataset")
-        spec["csv"] = str(sources()[config.source].resolve())
+        local = sources()
+        try:
+            for name in sorted(local) if config.pooled else [config.source]:
+                checked_source(local[name], name)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(422, f"Invalid development source: {exc}") from exc
+        spec["csv"] = str(local[config.source].resolve())
     with lock:
         if worker is not None and worker.poll() is None:
             raise HTTPException(409, "A study is already training")

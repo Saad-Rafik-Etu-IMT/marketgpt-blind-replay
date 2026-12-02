@@ -59,7 +59,7 @@ it("describes uncertainty without treating inconclusive evidence as equivalence"
     },
   } as unknown as EvaluationEntry;
   expect(scientificFinding(uncertain).headline).toBe(
-    "No measurable difference",
+    "Predictive advantage remains uncertain",
   );
 });
 const replay = {

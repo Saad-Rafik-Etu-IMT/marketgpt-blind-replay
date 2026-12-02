@@ -27,6 +27,7 @@ test("research laboratory runs a real synthetic campaign and preserves the selec
   await page.getByLabel("Campaign name").fill("E2E laboratory");
   for (let i = 0; i < 3; i++)
     await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByLabel("Seed 1", { exact: true }).fill("17");
   await page.getByLabel("Maximum epochs").fill("1");
   await page.getByLabel("Automatic evaluation").selectOption("no");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -130,4 +131,14 @@ test("research laboratory runs a real synthetic campaign and preserves the selec
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
+  await tabs.getByRole("link", { name: "Overview", exact: true }).click();
+  const registry = page.getByRole("region", { name: "Campaign registry" });
+  await registry.getByLabel("Find campaign").fill("no matching campaign in fixture");
+  await expect(registry.getByText("No matching campaigns.")).toBeVisible();
+  await registry.getByRole("button", { name: "Clear filters" }).click();
+  await registry.getByLabel("Campaign status").selectOption("complete");
+  await expect(registry.getByRole("button", { name: "E2E laboratory", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Selected campaign")).toBeHidden();
+  await page.getByText("Campaign selection", { exact: false }).first().click();
+  await expect(page.getByLabel("Selected campaign")).toBeVisible();
 });

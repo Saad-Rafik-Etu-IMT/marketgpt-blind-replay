@@ -28,6 +28,7 @@ from typing_extensions import Self
 from src.config import BACKEND_DIR
 from src.data.sources import STANDARD_COLUMNS, PriceSource
 from src.data.split import Split, SplitConfig, SplitError, assign_splits, validate_gaps
+from src.services.artifact_lock import writer_lock
 from src.services.data_validator import validate_csv_content
 
 DEFAULT_DATA_SOURCES_PATH: Path = BACKEND_DIR / "config" / "data_sources.json"
@@ -166,8 +167,14 @@ def check_adjustment(frame: pd.DataFrame) -> list[str]:
 
 def to_csv(frame: pd.DataFrame) -> str:
     out = frame[list(STANDARD_COLUMNS)].copy()
-    out["date"] = [pd.Timestamp(d).date().isoformat() for d in out["date"]]
-    out["volume"] = out["volume"].astype("int64")
+    dates = pd.to_datetime(out["date"], errors="raise")
+    if dates.dt.tz is not None or not dates.equals(dates.dt.normalize()):
+        raise DataPipelineError("Expected timezone-free daily session dates")
+    out["date"] = dates.dt.strftime("%Y-%m-%d")
+    volume = pd.to_numeric(out["volume"], errors="raise")
+    if ((volume < 0) | (volume >= 2**63) | (volume % 1 != 0)).any():
+        raise DataPipelineError("Volume must be a nonnegative integer within the supported range")
+    out["volume"] = volume.astype("int64")
     # Default float formatting round-trips exactly: raw prices are not rounded.
     return str(out.to_csv(index=False, lineterminator="\n"))
 
@@ -231,14 +238,21 @@ def run_download(
     if source.name != config.source:
         raise DataPipelineError(f"source '{source.name}' does not match config '{config.source}'")
 
+    end = min(config.end or split_config.validation_end, split_config.validation_end)
+    if config.start > end:
+        raise DataPipelineError("Requested range lies outside the development period")
     outputs: dict[str, str] = {}
     records: list[TickerProvenance] = []
     errors: list[str] = []
     for ticker in config.tickers:
         try:
-            csv_text, record = process_ticker(
-                source.fetch(ticker, config.start, config.end), ticker, split_config
-            )
+            fetched = source.fetch(ticker, config.start, end)
+            dates = pd.to_datetime(fetched["date"])
+            if (dates < pd.Timestamp(config.start)).any():
+                raise DataPipelineError("provider returned observations before the requested start")
+            if (dates > pd.Timestamp(end)).any():
+                raise DataPipelineError("provider returned observations after the requested end")
+            csv_text, record = process_ticker(fetched, ticker, split_config)
         except Exception as exc:  # report every ticker's failure (including network) together
             errors.append(f"{ticker}: {exc}")
             continue
@@ -255,12 +269,27 @@ def run_download(
         adjustment_convention=source.adjustment_convention,
         columns=COLUMN_ROLES,
         requested_start=config.start,
-        requested_end=config.end,
+        requested_end=end,
         retrieved_at=now or datetime.now(timezone.utc),
         split_config=split_config,
         tickers=records,
     )
-    _write_atomically(out_dir, outputs, provenance)
+    # Preserve each acquisition before publishing the replaceable compatibility view.
+    # Archived files are independent copies: manual changes to the view cannot change history.
+    archive = out_dir.parent / (out_dir.name + "-versions")
+    archive.mkdir(parents=True, exist_ok=True)
+    identity = hashlib.sha256(provenance.model_dump_json().encode()).hexdigest()
+    with writer_lock(archive / "publication.sqlite3"):
+        snapshot = archive / identity
+        if snapshot.exists():
+            if ((snapshot / PROVENANCE_FILE).read_text(encoding="utf-8").strip()
+                    != provenance.model_dump_json(indent=2)
+                    or any(hashlib.sha256((snapshot / r.file).read_bytes()).hexdigest() != r.sha256
+                           for r in records)):
+                raise DataPipelineError("Archived acquisition differs from its manifest")
+        else:
+            _write_atomically(snapshot, outputs, provenance)
+        _write_atomically(out_dir, outputs, provenance)
     return provenance
 
 

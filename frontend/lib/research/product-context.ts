@@ -163,7 +163,7 @@ export function chooseEntry(
 export function scientificFinding(entry: EvaluationEntry) {
   const baseline = entry.baselines[entry.strongest_baseline];
   const comparison = baseline?.comparison;
-  const [lo, hi] = comparison?.interval_95 ?? [null, null];
+  const [lo, hi] = comparison?.familywise?.interval ?? comparison?.interval_95 ?? [null, null];
   const valid =
     typeof lo === "number" &&
     Number.isFinite(lo) &&
@@ -175,7 +175,7 @@ export function scientificFinding(entry: EvaluationEntry) {
       ? "Model has lower measured loss"
       : lo > 0
         ? "Baseline has lower measured loss"
-        : "No measurable difference";
+        : "Predictive advantage remains uncertain";
   return {
     headline,
     comparison,

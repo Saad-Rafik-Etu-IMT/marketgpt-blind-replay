@@ -1,5 +1,7 @@
 # Blind Replay Bench — research laboratory
 
+[Current implementation and residual scope](../engineering/PRODUCT_AUDIT.md) · [Operational guide](LOCAL_LAB_GUIDE.md) · [Architecture decision](../engineering/ADR-001-development-evidence.md).
+
 **Product:** a local, reproducible financial AI experiment laboratory. Success
 means a defensible measurement, including negative results, not hypothetical
 profitability.

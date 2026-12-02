@@ -58,6 +58,14 @@ const navIcons: Record<string, string> = {
   "/replay": "M4 4v16m4-16 12 8-12 8z",
 };
 
+const labViews = {
+  Overview: { path: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", purpose: "Campaign activity and research findings" },
+  Data: { path: "M3 4h18v16H3zM3 9h18M3 14h18M9 9v11", purpose: "Source quality, coverage and causal features" },
+  Training: { path: "M3 18h18M4 14l5-6 4 3 6-7", purpose: "Design experiments and monitor training" },
+  Evaluation: { path: navIcons["/evaluation"], purpose: "Compare predictions with baselines on the same observations" },
+  Replay: { path: navIcons["/replay"], purpose: "Follow each decision from order to portfolio outcome" },
+  Explainability: { path: navIcons["/inspector"], purpose: "Inspect prediction errors and measured feature contributions" },
+};
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const params = useSearchParams();
@@ -82,6 +90,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [stacked, setStacked] = useState(false);
   const [split, setSplit] = useState(50);
+  const [copyStatus, setCopyStatus] = useState("");
   const [command, setCommand] = useState("");
   const commandDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -200,17 +209,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ref={navigation}
             >
               <span className="nav-label">Research workspace</span>
-              {laboratories.map((tab, i) => (
+              {laboratories.map((tab) => (
                 <Link
                   key={tab}
+                  title={tab}
                   href={labHref(params, { tab, mode: null, step: null })}
                   aria-current={
                     tab === activeLab && !present ? "page" : undefined
                   }
                 >
-                  <span className="product-nav-number" aria-hidden="true">
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
+                  <svg aria-hidden="true" className="nav-icon" viewBox="0 0 24 24"><path d={labViews[tab].path} /></svg>
                   {tab}
                 </Link>
               ))}
@@ -286,16 +294,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div>
             <h1>
               {laboratory && activeLab !== "Overview"
-                ? `${activeLab} laboratory`
+                ? activeLab
                 : page.title}
             </h1>
             <p className="muted">
               {laboratory
-                ? "Blind Replay Bench · research workspace"
+                ? labViews[activeLab].purpose
                 : page.purpose}
             </p>
           </div>
-          <span className="bench-badge source-status" role="status">
+          {!laboratory && <span className="bench-badge source-status" role="status">
             {comparison
               ? "Validation lab"
               : replay
@@ -305,8 +313,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   : bundle
                     ? "Real · Imported artifacts"
                     : "No Data · Real mode"}
-          </span>
-        </header>
+          </span>}
         {laboratory && !present && (
           <div className="workspace-tools bench-actions">
             <button
@@ -316,8 +323,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 commandDialog.current?.showModal();
               }}
             >
-              Commands · Ctrl K
+              Go to view <kbd>Ctrl K</kbd>
             </button>
+            <details className="workspace-options">
+              <summary className="bench-button">Workspace options</summary>
+              <div className="workspace-menu">
             <button
               className="bench-button"
               aria-pressed={collapsed}
@@ -360,13 +370,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(window.location.href);
-                } catch {}
+                  setCopyStatus("Workspace link copied.");
+                } catch { setCopyStatus("Copy the current address from your browser."); }
               }}
             >
               Copy workspace link
             </button>
+            <span role="status">{copyStatus}</span>
+              </div>
+            </details>
           </div>
         )}
+        </header>
         <dialog
           ref={commandDialog}
           className="command-dialog"

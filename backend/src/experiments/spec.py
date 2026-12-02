@@ -107,7 +107,7 @@ class SearchSpec(BaseModel):
     """Bounded, deterministic configuration search; no validation-set feedback."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    method: Literal["grid", "random"] = "random"
+    method: Literal["grid", "random", "successive_halving", "bayesian"] = "random"
     budget: int = Field(default=4, ge=1, le=60)
     seed: int = Field(default=0, ge=0, le=2**31 - 1)
     learning_rates: tuple[float, ...] = Field(
@@ -142,9 +142,13 @@ class ExperimentSpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9 _.,()-]+$")
+    hypothesis: str | None = Field(default=None, min_length=1, max_length=500)
     profile: Literal["development", "research", "confirmation"] = "development"
     sources: tuple[str, ...] = Field(default=(SYNTHETIC,), min_length=1, max_length=15)
     primary_asset: str | None = None
+    held_out_assets: tuple[str, ...] = ()
+    walk_forward_folds: int | None = Field(default=None, ge=1, le=8)
+    rolling_train_dates: int | None = Field(default=None, ge=100, le=10000)
     feature_profiles: tuple[str, ...] = Field(
         default=("returns_only_v1",), min_length=1, max_length=8
     )
@@ -176,6 +180,28 @@ class ExperimentSpec(BaseModel):
             raise ValueError("Generated controls cannot be mixed with other sources")
         if self.primary_asset is not None and self.primary_asset not in self.sources:
             raise ValueError("primary_asset must be one of the sources")
+        universe = (
+            {"SYN_A", "SYN_B"}
+            if self.sources in {(SYNTHETIC,), (SYNTHETIC_SIGNAL,)}
+            else set(self.sources)
+        )
+        held = set(self.held_out_assets)
+        if held and (
+            len(held) != len(self.held_out_assets)
+            or not held < universe
+            or self.primary_asset in held
+        ):
+            raise ValueError(
+                "Held-out assets must be a distinct proper subset excluding the primary training asset"
+            )
+        if self.rolling_train_dates and not self.fold_count:
+            raise ValueError("Rolling history needs walk-forward folds")
+        if (
+            self.profile == "confirmation"
+            and self.walk_forward_folds is not None
+            and self.walk_forward_folds < profile.walk_forward_folds
+        ):
+            raise ValueError("Confirmation needs at least three walk-forward folds")
         for fp in self.feature_profiles:
             if fp not in FEATURE_PROFILES or not FEATURE_PROFILES[fp].available:
                 raise ValueError(f"unknown or unavailable feature profile {fp!r}")
@@ -218,6 +244,19 @@ class ExperimentSpec(BaseModel):
                 )
             if any(s < 0 or s > 2**31 - 1 for s in self.seeds):
                 raise ValueError("seed outside 0 .. 2^31 - 1")
+        if self.search and self.search.method in {"successive_halving", "bayesian"}:
+            if self.fold_count:
+                raise ValueError(
+                    "Adaptive screening requires a separate outer confirmation campaign"
+                )
+            if (
+                len(self.candidates()) < 2
+                or min(self.train_config(key, 0).epochs for key in self.candidates())
+                < 3
+            ):
+                raise ValueError(
+                    "Adaptive screening needs at least two candidates and three epochs"
+                )
         if len(self.runs()) > MAX_RUNS:
             raise ValueError(
                 f"{len(self.runs())} runs exceed the limit of {MAX_RUNS}; split the grid"
@@ -235,6 +274,10 @@ class ExperimentSpec(BaseModel):
             if self.seeds is not None
             else tuple(range(self.experiment_profile.seeds))
         )
+
+    @property
+    def fold_count(self) -> int:
+        return self.walk_forward_folds or self.experiment_profile.walk_forward_folds
 
     @property
     def reads_validation(self) -> bool:
@@ -267,7 +310,7 @@ class ExperimentSpec(BaseModel):
                 "grid exceeds search budget; choose random or narrow ranges"
             )
         indexes = list(range(len(grid)))
-        if search.method == "random":
+        if search.method != "grid":
             indexes = sorted(
                 random.Random(search.seed).sample(
                     indexes, min(search.budget, len(indexes))
@@ -330,6 +373,14 @@ class ExperimentSpec(BaseModel):
             **self.model_dump(mode="json"),
             "profile_version": self.experiment_profile.version,
         }
+        for key in (
+            "walk_forward_folds",
+            "rolling_train_dates",
+            "held_out_assets",
+            "hypothesis",
+        ):
+            if not payload[key]:
+                payload.pop(key)
         # Old manifests were fingerprinted before search existed.
         if self.search is None:
             payload.pop("search", None)

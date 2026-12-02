@@ -1,5 +1,7 @@
 # Training and evaluation audit — 2026-11-20
 
+Historical investigation. The phrase “no signal” below describes that investigation’s interpretation. The later [SPY study](research/DEVELOPMENT_RESULTS.md) reports paired uncertainty and leaves equivalence unresolved.
+
 Scope: the deep MLP study pipeline (`learning/mlp/deep_mlp.py`, `export_comparison.py`,
 `run_study.py`), the reference Transformer (static review only), the three saved
 studies in `backend/data/studies/`, and `Projet_LLM.ipynb`. Every number below

@@ -9,6 +9,7 @@ default split, so experiments run without any downloaded data.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
 from pathlib import Path
@@ -16,6 +17,9 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+
+from src.data.split import load_split_config
+from src.features.canonical import RAW_FIELDS, to_canonical
 
 SYNTHETIC = "synthetic"
 SYNTHETIC_SIGNAL = "synthetic_signal"
@@ -32,13 +36,58 @@ def raw_dir(data_dir: Path) -> Path:
 
 def available(data_dir: Path) -> dict[str, Path]:
     folder = raw_dir(data_dir)
-    if not folder.is_dir():
-        return {}
-    return {
+    files = {
         p.stem: p
         for p in sorted(folder.glob("*.csv"))
-        if p.is_file() and SOURCE_NAME.match(p.stem)
+        if p.is_file() and SOURCE_NAME.fullmatch(p.stem)
     }
+    for p in (data_dir / "imports").glob("*/bars.csv"):
+        if SOURCE_NAME.fullmatch(p.parent.name):
+            files[p.parent.name] = p
+    return files
+
+
+def _provenance(path: Path, name: str) -> dict:
+    file = path.parent / "provenance.json"
+    if not file.exists():
+        return {}
+    raw = json.loads(file.read_text(encoding="utf-8"))
+    return next((t for t in raw["tickers"] if t["ticker"] == name), {})
+
+
+def checked_source(path: Path, name: str):
+    """Read one consistent version. A mixed-period legacy archive needs a development export."""
+    record = _provenance(path, name)
+    managed = path.name == "bars.csv" and path.parent.parent.name == "imports"
+    if managed and not (record.get("sha256") and record.get("origin")):
+        raise ValueError("Missing immutable source provenance")
+    cutoff = load_split_config().validation_end
+    if record.get("last_date", "") > cutoff.isoformat():
+        raise ValueError(
+            f"source extends beyond development cutoff {cutoff}; import a bounded export"
+        )
+    with path.open("rb") as stream:
+        dates = pd.to_datetime(
+            pd.read_csv(stream, usecols=["date"])["date"], errors="raise"
+        )
+        if dates.isna().any() or (dates > pd.Timestamp(cutoff)).any():
+            raise ValueError(
+                f"invalid dates or observations beyond development cutoff {cutoff}"
+            )
+        stream.seek(0)
+        content = stream.read()
+    digest = hashlib.sha256(content).hexdigest()
+    if record.get("sha256") and digest != record["sha256"]:
+        raise ValueError("CSV differs from recorded provenance SHA-256")
+    if managed:
+        identity = hashlib.sha256(record["origin"].encode() + b"\0" + content).hexdigest()
+        if name.rsplit("_", 1)[-1] != identity[:20]:
+            raise ValueError("Source identity differs from its origin or CSV")
+    frame = pd.read_csv(io.BytesIO(content), parse_dates=["date"], index_col="date")
+    validated = to_canonical(frame)
+    if not validated.index.equals(validated.index.normalize()):
+        raise ValueError("expected one daily bar per trading date")
+    return frame, digest, record
 
 
 def synthetic_frames(signal: bool = False) -> dict[str, pd.DataFrame]:
@@ -91,45 +140,30 @@ def load_frames(sources: tuple[str, ...], data_dir: Path) -> dict[str, pd.DataFr
     frames = {}
     for name in sources:
         try:
-            frames[name] = pd.read_csv(
-                files[name], parse_dates=["date"], index_col="date"
-            )
-        except (OSError, ValueError) as exc:
+            frames[name], _, _ = checked_source(files[name], name)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             raise SourceError(f"{name}: unreadable CSV ({exc})") from exc
     return frames
 
 
 def health(data_dir: Path) -> list[dict[str, Any]]:
     """Per-source rows, date range, file hash and recorded provenance hash."""
-    provenance: dict[str, Any] = {}
-    prov_path = raw_dir(data_dir) / "provenance.json"
-    if prov_path.is_file():
-        try:
-            provenance = json.loads(prov_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            provenance = {}
-    tickers = provenance.get("tickers", []) if isinstance(provenance, dict) else []
-    recorded = (
-        {t.get("ticker"): t for t in tickers if isinstance(t, dict)}
-        if isinstance(tickers, list)
-        else {}
-    )
     out = []
     for name, path in available(data_dir).items():
         entry: dict[str, Any] = {"source": name, "kind": "local csv"}
         try:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            frame = pd.read_csv(path, usecols=["date"], parse_dates=["date"])
+            frame, digest, record = checked_source(path, name)
             entry.update(
                 rows=len(frame),
-                first=frame["date"].min().date().isoformat(),
-                last=frame["date"].max().date().isoformat(),
+                first=frame.index.min().date().isoformat(),
+                last=frame.index.max().date().isoformat(),
                 sha256=digest,
                 status="ok",
+                provenance_match=True if record.get("sha256") else None,
+                origin=record.get("origin"),
+                missing_cells=int(frame[list(RAW_FIELDS)].isna().sum().sum()),
             )
-            expected = recorded.get(name, {}).get("sha256")
-            entry["provenance_match"] = None if expected is None else expected == digest
-        except (OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             entry.update(status="unreadable", error=str(exc))
         out.append(entry)
     out.append(

@@ -18,7 +18,7 @@ Transformer recipes appear only with optional CPU/CUDA PyTorch installed.
 | negative | Does noise falsely look predictive? | Seeded random walk |
 | capacity | Does depth help? | Same feature rows, tasks, seeds and selection |
 | features | Which feature families add value? | Returns-only profile, paired comparison |
-| optimization | Do hyperparameters improve development loss? | Deterministic bounded random/grid search |
+| optimization | Do hyperparameters improve development loss? | Predefined bounded search; custom configurations also support finite-pool Bayesian search and two-stage halving |
 | targets | Does joint prediction help? | Direction + volatility multi-head |
 | horizon | How does the horizon change prediction? | One- and five-day expected returns |
 | cost | What changes with a fixed hurdle? | Binary direction vs above-1-bp target |

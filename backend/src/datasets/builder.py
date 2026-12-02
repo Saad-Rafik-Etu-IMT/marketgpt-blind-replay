@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing_extensions import Self
 
 from src.data.split import SplitConfig, SplitError, load_split_config
+from src.datasets.cache import FeatureCache
 from src.datasets.examples import AssetExamples, ContextRule, select_examples
 from src.datasets.folds import INNER_FRACTION, inner_cutoff, inner_split
 from src.datasets.labels import DEFAULT_LABEL, LabelSpec, get_label
@@ -78,6 +79,7 @@ class DatasetSpec(BaseModel):
     fit_on: Literal["inner_train", "train"] = "inner_train"
     inner_fraction: float = Field(default=INNER_FRACTION, gt=0, lt=1)
     primary_asset: str | None = None
+    held_out_assets: tuple[str, ...] = ()
     blind: bool = True
     include_test: bool = False
 
@@ -123,6 +125,7 @@ class Dataset:
     manifest: dict[str, object] = field(repr=False)
     target: Target | None = None
     target_state: dict[str, object] | None = None
+    calendars: dict = field(default_factory=dict, repr=False)
 
     @property
     def fingerprint(self) -> str:
@@ -152,6 +155,8 @@ def build_dataset(
     spec: DatasetSpec,
     config: SplitConfig | None = None,
     registry: FeatureRegistry = DEFAULT_REGISTRY,
+    *,
+    feature_cache: FeatureCache | None = None,
 ) -> Dataset:
     from src.datasets.manifest import build_manifest
 
@@ -168,7 +173,10 @@ def build_dataset(
     lookback = max(registry.lookback(feature_ids) + length - 1, spec.min_lookback)
     if target is not None and target.needs_sigma:
         lookback = max(lookback, registry.lookback([SIGMA_FEATURE]))
-    primary = spec.primary_asset or next(iter(frames))
+    held = set(spec.held_out_assets)
+    if held and (not held < set(frames) or spec.primary_asset in held):
+        raise DatasetError("Need distinct training and held-out assets")
+    primary = spec.primary_asset or next(asset for asset in frames if asset not in held)
     if primary not in frames:
         raise DatasetError(f"primary asset {primary!r} not among the frames")
 
@@ -181,7 +189,15 @@ def build_dataset(
             )
             frame = frame.loc[np.asarray(dates <= pd.Timestamp(config.validation_end))]
         canonical = to_canonical(frame)
-        matrix = compute(frame, feature_ids, registry, blind=spec.blind)
+
+        def values(ids, canonical=canonical):
+            if feature_cache and not spec.include_test:
+                return feature_cache.values(canonical, ids, registry, spec.blind)
+            return compute(canonical, ids, registry, blind=spec.blind).values.to_numpy(
+                dtype=np.float64
+            )
+
+        matrix = values(feature_ids)
         try:
             examples = select_examples(
                 list(canonical.index.date),
@@ -199,13 +215,13 @@ def build_dataset(
             ) from exc
         if target is not None:
             targets = target.raw(canonical)
-            sigma = compute(frame, [SIGMA_FEATURE], registry).values.to_numpy()[:, 0]
+            sigma = values([SIGMA_FEATURE])[:, 0]
         else:
             targets = label.values(canonical)[:, None]
             sigma = np.full(len(canonical), np.nan)
         assets[name] = _AssetData(
             canonical=canonical,
-            features=matrix.values.to_numpy(dtype=np.float64),
+            features=matrix,
             label_values=targets[:, 0],
             examples=examples,
             targets=targets,
@@ -238,6 +254,8 @@ def build_dataset(
         dropped[part] = 0
         for name, data in assets.items():
             indices = data.parts[part]
+            if held and ((part in {"validation", "test"}) != (name in held)):
+                indices = ()
             pick = list(indices)
             x = _rows(data, indices, length)
             t_values = (
@@ -331,6 +349,7 @@ def build_dataset(
         scaler=scaler,
         parts=parts,
         manifest=manifest,
+        calendars={name: data.examples.dates for name, data in assets.items()},
         target=target,
         target_state=target_state,
     )

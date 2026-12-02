@@ -14,7 +14,7 @@ from src.evaluation.evaluate import (
     read_evaluation,
     regime_labels,
 )
-from src.experiments.models import load_registered
+from src.experiments.models import load_run_model
 from src.experiments.runner import Runner
 from src.experiments.sources import load_frames
 from src.services.study_artifacts import read_json
@@ -52,8 +52,8 @@ def _context(folder: Path, data_dir: Path, key: str, part: str, target: str):
         or dataset.target.output_dim != 2
     ):
         raise EvaluationError("Binary classification targets only")
-    loaded = load_registered(
-        folder / report["checkpoint"], expected_columns=dataset.columns
+    loaded = load_run_model(
+        folder, report, expected_columns=dataset.columns
     )
     if part == "validation":
         runner.record_validation_read("prediction_inspection", dataset.fingerprint)

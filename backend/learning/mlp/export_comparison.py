@@ -48,6 +48,7 @@ from src.eval.execution import (
     resolve_outcome,
     start_benchmark_session,
 )
+from src.experiments.sources import checked_source
 from src.models.market import OHLCVBarORM
 from src.schemas.market import OHLCVBar
 from src.services.portfolio_service import current_snapshot
@@ -532,7 +533,7 @@ def export(
 def load_pool(directory: Path) -> dict[str, pd.DataFrame]:
     """Every CSV of a local F1 download, keyed by file stem."""
     return {
-        path.stem: pd.read_csv(path, index_col="date", parse_dates=["date"])
+        path.stem: checked_source(path, path.stem)[0]
         for path in sorted(directory.glob("*.csv"))
     }
 
@@ -565,7 +566,7 @@ if __name__ == "__main__":
     frame = (
         synthetic_frame()
         if args.synthetic
-        else pd.read_csv(args.csv, index_col="date", parse_dates=["date"])
+        else checked_source(args.csv, args.csv.stem)[0]
     )
     report = export(
         frame,

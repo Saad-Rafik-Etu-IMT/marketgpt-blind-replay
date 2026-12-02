@@ -62,30 +62,50 @@ def loss_name(target: Target) -> str:
     }[target.kind]
 
 
-def block_bootstrap_mean(
+def _bootstrap_means(
     values: np.ndarray,
     dates: np.ndarray,
     *,
     block: int = 10,
     n_boot: int = 1000,
     seed: int = 0,
-) -> tuple[float, float]:
-    """95% interval of the mean of ``values`` by circular blocks of consecutive dates."""
+) -> np.ndarray:
+    """Bootstrap distribution of the mean of ``values`` by circular blocks of consecutive dates."""
     values = np.asarray(values, float)
     unique, inverse = np.unique(np.asarray(dates), return_inverse=True)
     per_date_sum = np.bincount(inverse, weights=values, minlength=len(unique))
     per_date_count = np.bincount(inverse, minlength=len(unique)).astype(float)
     n = len(unique)
     if n == 0:
-        return float("nan"), float("nan")
+        return np.full(n_boot, np.nan)
     block = max(1, min(block, n))
     rng = np.random.default_rng(seed)
     n_blocks = (n + block - 1) // block
-    starts = rng.integers(0, n, size=(n_boot, n_blocks))
-    days = ((starts[:, :, None] + np.arange(block)[None, None, :]) % n).reshape(
-        n_boot, -1
-    )[:, :n]
-    means = per_date_sum[days].sum(axis=1) / per_date_count[days].sum(axis=1)
+    # Sum an entire circular block in two indexed reads. The final block
+    # contributes only the remainder. Batches bound memory independently of n_boot.
+    lengths = np.full(n_blocks, block)
+    lengths[-1] = n - (n_blocks - 1) * block
+
+    def prefix(series):
+        return np.r_[0.0, np.cumsum(np.tile(series, 2))]
+
+    sums, counts = prefix(per_date_sum), prefix(per_date_count)
+    means = np.empty(n_boot)
+    batch = max(1, min(n_boot, 65536 // n_blocks))
+    for offset in range(0, n_boot, batch):
+        size = min(batch, n_boot - offset)
+        starts = rng.integers(0, n, size=(size, n_blocks))
+        ends = starts + lengths
+        means[offset : offset + size] = (sums[ends] - sums[starts]).sum(axis=1) / (
+            counts[ends] - counts[starts]
+        ).sum(axis=1)
+    return means
+
+
+def block_bootstrap_mean(
+    values, dates, *, block=10, n_boot=1000, seed=0
+) -> tuple[float, float]:
+    means = _bootstrap_means(values, dates, block=block, n_boot=n_boot, seed=seed)
     low, high = np.quantile(means, [0.025, 0.975])
     return float(low), float(high)
 
@@ -109,10 +129,17 @@ def paired_difference(
     block: int,
     n_boot: int = 1000,
     seed: int = 0,
+    family_size: int = 1,
 ) -> dict[str, Any]:
     """Mean of (a - b) per row with its date-block interval and verdict for ``a``."""
     diff = np.asarray(loss_a, float) - np.asarray(loss_b, float)
-    low, high = block_bootstrap_mean(diff, dates, block=block, n_boot=n_boot, seed=seed)
+    samples = _bootstrap_means(diff, dates, block=block, n_boot=n_boot, seed=seed)
+    low, high = np.quantile(samples, [0.025, 0.975])
+    tail = 0.025 / family_size
+    resolved = n_boot * tail >= 1 and len(np.unique(dates)) > block
+    bounds = (
+        np.quantile(samples, [tail, 1 - tail]).tolist() if resolved else [None, None]
+    )
     return {
         "mean_difference": float(diff.mean()),
         "interval_95": [low, high],
@@ -120,6 +147,13 @@ def paired_difference(
         "rows": int(len(diff)),
         "dates": int(len(np.unique(dates))),
         "block": block,
+        "familywise": {
+            "method": "Bonferroni date-block percentile intervals",
+            "family_size": family_size,
+            "interval": bounds,
+            "resamples": n_boot,
+            "verdict": verdict(*bounds) if resolved else "insufficient resolution",
+        },
     }
 
 
@@ -161,8 +195,8 @@ def drift(
             }
         )
     out.sort(
-        key=lambda d: -(
-            d["psi"] if d["psi"] is not None and np.isfinite(d["psi"]) else -1
+        key=lambda d: (
+            -(d["psi"] if d["psi"] is not None and np.isfinite(d["psi"]) else -1)
         )
     )
     return out[:top]

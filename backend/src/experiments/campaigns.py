@@ -148,9 +148,9 @@ def campaigns(transformer: bool = False):
             "id": key,
             "title": title,
             "hypothesis": hypothesis,
-            "spec": ExperimentSpec(name=title, auto_evaluate=True, **fields).model_dump(
-                mode="json"
-            ),
+            "spec": ExperimentSpec(
+                name=title, hypothesis=hypothesis, auto_evaluate=True, **fields
+            ).model_dump(mode="json"),
         }
         for key, title, hypothesis, fields in definitions
     ]
@@ -158,7 +158,9 @@ def campaigns(transformer: bool = False):
 
 def main():
     from src.config import get_settings
+    from src.experiments.estimate import estimate
     from src.experiments.runner import write_spec
+    from src.experiments.sources import load_frames
     from src.experiments.worker import main as run_worker
 
     choices = {
@@ -181,7 +183,14 @@ def main():
     if args.device:
         payload["device"] = args.device
     spec = ExperimentSpec.model_validate(payload)
-    output = get_settings().data_dir / "experiments" / str(args.output or uuid4())
+    data = get_settings().data_dir
+    frames = load_frames(spec.sources, data)
+    counts = ({spec.sources[0]: sum(map(len, frames.values()))}
+              if len(spec.sources) == 1 else {name: len(frame) for name, frame in frames.items()})
+    cost = estimate(spec, counts)
+    if not cost["within_budget"]:
+        parser.error(f"Estimated {cost['estimated_seconds']} seconds exceed the {cost['budget_seconds']} second budget")
+    output = data / "experiments" / str(args.output or uuid4())
     print(f"Campaign: {output.name}", flush=True)
     write_spec(output, spec)
     return run_worker([str(output)])

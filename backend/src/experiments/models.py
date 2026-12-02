@@ -40,6 +40,7 @@ class TrainedTransformer:
     best_epoch: int
     stopped_early: bool
     device: str
+    recovery: str | None = None
 
 
 def train_reference(data, config, candidate, checkpoint: Path, device: str, progress):
@@ -52,19 +53,43 @@ def train_reference(data, config, candidate, checkpoint: Path, device: str, prog
         if progress:
             progress({**h, "select_loss": h["val_loss"]})
 
-    predict, history, parameters = fit_transformer(
-        data.x_train,
-        data.y_train[TARGET],
-        data.x_select,
-        data.y_select[TARGET],
-        config.seed,
-        TRANSFORMERS[candidate],
-        config.epochs,
-        checkpoint,
-        device=resolved,
-        on_epoch=record,
-        patience=config.patience,
-    )
+    def fit(on_device):
+        return fit_transformer(
+            data.x_train,
+            data.y_train[TARGET],
+            data.x_select,
+            data.y_select[TARGET],
+            config.seed,
+            TRANSFORMERS[candidate],
+            config.epochs,
+            checkpoint,
+            device=on_device,
+            on_epoch=record,
+            patience=config.patience,
+        )
+
+    recovery = None
+    try:
+        predict, history, parameters = fit(resolved)
+    except RuntimeError as exc:
+        import torch
+
+        if not (
+            device == "auto"
+            and resolved.startswith("cuda")
+            and isinstance(exc, torch.cuda.OutOfMemoryError)
+        ):
+            raise
+        recovery = (
+            f"CUDA memory exhausted on {resolved}; restarted the seeded trial on CPU"
+        )
+    if recovery:
+        import gc
+
+        gc.collect()
+        torch.cuda.empty_cache()
+        resolved = "cpu"
+        predict, history, parameters = fit(resolved)
     converted = [{**h, "select_loss": h["val_loss"]} for h in history]
     return TrainedTransformer(
         TransformerPredictor(predict, parameters),
@@ -72,6 +97,7 @@ def train_reference(data, config, candidate, checkpoint: Path, device: str, prog
         next(h["epoch"] for h in converted if h["selected"]),
         len(converted) < config.epochs,
         resolved,
+        recovery,
     )
 
 
@@ -91,6 +117,7 @@ def register_transformer(path, trained, config, datasets, candidate):
             },
             "training": config.model_dump(mode="json"),
             "device": trained.device,
+            "recovery": trained.recovery,
             "code_revision": code_revision(),
             "dataset_fingerprint": ds.fingerprint,
             "features": {"columns": list(ds.columns), "ids": list(ds.feature_ids)},
@@ -131,3 +158,25 @@ def load_registered(path: Path, expected_columns=None):
         target_states={TARGET: manifest["targets"][TARGET]["state"]},
         manifest=manifest,
     )
+
+
+def load_run_model(folder: Path, report: dict, expected_columns=None):
+    """Bind the checkpoint to its run before exposing decisions or sending it to replay."""
+    path = folder / "checkpoints" / report["key"]
+    if report["checkpoint"] != f"checkpoints/{report['key']}":
+        raise ValueError("Unexpected checkpoint location")
+    expected = report.get("checkpoint_sha256")
+    if (
+        expected
+        and hashlib.sha256(path.with_suffix(".json").read_bytes()).hexdigest()
+        != expected
+    ):
+        raise ValueError("Checkpoint manifest differs from the completed run")
+    loaded = load_registered(path, expected_columns)
+    first = report["targets"][0]
+    if (
+        loaded.manifest["dataset_fingerprint"] != report["dataset_fingerprints"][first]
+        or loaded.manifest["training"] != report["training"]
+    ):
+        raise ValueError("Checkpoint identity differs from run metadata")
+    return loaded

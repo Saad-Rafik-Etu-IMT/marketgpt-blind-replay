@@ -19,14 +19,16 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import numpy as np
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from src.ai.mlp import PRESETS, preset
 from src.config import BACKEND_DIR, get_settings
+from src.data.pipeline import DataPipelineError
 from src.data.split import load_split_config
 from src.datasets import ContextRule, ScalerKind
+from src.datasets.manifest import clean_revision
 from src.evaluation import EvaluationError, evaluate_experiment, read_evaluation
 from src.evaluation.inspection import inspect_prediction, prediction_cases
 from src.experiments import (
@@ -34,6 +36,7 @@ from src.experiments import (
     MAX_RUNS,
     SYNTHETIC,
     ExperimentSpec,
+    Runner,
     SourceError,
     estimate,
     health,
@@ -41,7 +44,9 @@ from src.experiments import (
     write_spec,
 )
 from src.experiments.campaigns import campaigns
+from src.experiments.hardware import capabilities, capacity
 from src.experiments.holdout import freeze
+from src.experiments.imports import MAX_BYTES, import_source
 from src.experiments.replay import replay_run
 from src.experiments.reporting import export_report
 from src.experiments.sources import SYNTHETIC_SIGNAL
@@ -60,8 +65,7 @@ from src.targets import TARGETS
 
 router = APIRouter(prefix="/experiments", tags=["experiments"])
 lock = Lock()
-worker: subprocess.Popen[bytes] | None = None
-active_id: str | None = None
+workers: dict[str, subprocess.Popen] = {}
 PREVIEW_MAX = 2000
 
 
@@ -81,12 +85,28 @@ def folder_of(experiment: UUID) -> Path:
 
 
 def _running() -> bool:
-    return worker is not None and worker.poll() is None
+    return bool(_active())
+
+
+def _active():
+    return {key for key, process in workers.copy().items() if process.poll() is None}
+
+
+def _slot(spec):
+    ids = _active()
+    if len(ids) >= capacity()["worker_limit"]:
+        return False
+    if spec.device == "cpu" or not set(spec.presets) & TRANSFORMERS.keys():
+        return True
+    return all(
+        read_json(root() / key / "spec.json")["spec"].get("device", "cpu") == "cpu"
+        for key in ids
+    )
 
 
 def _status(folder: Path) -> dict[str, Any]:
     value = read_json(folder / "status.json")
-    if value.get("state") == "running" and (active_id != folder.name or not _running()):
+    if value.get("state") == "running" and folder.name not in _active():
         value = read_json(folder / "status.json")
         if value.get("state") in {"queued", "running"}:
             value = {
@@ -98,6 +118,11 @@ def _status(folder: Path) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ catalogue
+@router.get("/hardware")
+def hardware():
+    return {**capabilities(), "active_workers": len(_active())}
+
+
 @router.get("/catalog")
 def catalog() -> dict[str, Any]:
     transformer = find_spec("torch") is not None
@@ -153,6 +178,14 @@ def feature(feature_id: str) -> dict[str, Any]:
 @router.get("/sources")
 def sources() -> list[dict[str, Any]]:
     return health(data_dir())
+
+
+@router.post("/sources/import", status_code=201)
+def upload_source(file: UploadFile, symbol: str = Form(), origin: str = Form()) -> dict:
+    try:
+        return import_source(data_dir(), symbol, origin, file.file.read(MAX_BYTES + 1))
+    except (ValueError, KeyError, DataPipelineError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/sources/{source}/preview")
@@ -225,10 +258,14 @@ def correlation(source: str, profile: str = "core_features") -> dict[str, Any]:
 def _rows(spec: ExperimentSpec) -> dict[str, int]:
     if spec.sources in {(SYNTHETIC,), (SYNTHETIC_SIGNAL,)}:
         return {spec.sources[0]: 2 * 3912}
-    known = {h["source"]: h.get("rows", 0) for h in health(data_dir())}
+    known = {
+        h["source"]: h.get("rows", 0) for h in health(data_dir()) if h["status"] == "ok"
+    }
     missing = [s for s in spec.sources if s not in known]
     if missing:
-        raise HTTPException(422, f"Unknown local source(s): {missing}")
+        raise HTTPException(
+            422, f"Unknown local source(s) or failed quality checks: {missing}"
+        )
     return {s: known[s] for s in spec.sources}
 
 
@@ -238,16 +275,22 @@ def estimate_cost(spec: ExperimentSpec) -> dict[str, Any]:
 
 
 def _launch(folder: Path) -> None:
-    global worker, active_id
+    threads = str(capacity()["threads_per_worker"])
     with (folder / "worker.log").open("a") as log:
         worker = subprocess.Popen(
             [sys.executable, "-m", "src.experiments.worker", str(folder.resolve())],
             cwd=BACKEND_DIR,
             stdout=log,
             stderr=log,
-            env={**os.environ, "OPENBLAS_NUM_THREADS": "1"},
+            env={
+                **os.environ,
+                **dict.fromkeys(
+                    ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"),
+                    threads,
+                ),
+            },
         )
-    active_id = folder.name
+    workers[folder.name] = worker
     Thread(target=_watch, args=(worker, folder), daemon=True).start()
 
 
@@ -263,30 +306,34 @@ def _mark_launch_failure(folder: Path) -> None:
 
 
 def _dispatch_pending() -> str | None:
-    """Caller holds lock; only one worker is launched at a time."""
-    if _running():
-        return None
+    """Fill available slots in queue order while reserving one GPU campaign at a time."""
+    first = None
     for path in sorted(
         root().glob("*/status.json"), key=lambda p: p.stat().st_mtime_ns
     ):
         if read_json(path).get("state") != "queued":
             continue
+        if path.parent.name in _active() or not _slot(
+            ExperimentSpec.model_validate(read_json(path.parent / "spec.json")["spec"])
+        ):
+            continue
         if (path.parent / "cancel").exists():
             continue
         try:
             _launch(path.parent)
-            return path.parent.name
+            first = first or path.parent.name
         except OSError:
             _mark_launch_failure(path.parent)
-    return None
+    return first
 
 
 def _watch(process: subprocess.Popen[bytes], folder: Path) -> None:
     """Dispatch persistent queued jobs even after the user closes the browser."""
     process.wait()
     with lock:
-        if worker is not process:
+        if workers.get(folder.name) is not process:
             return
+        workers.pop(folder.name)
         status = read_json(folder / "status.json")
         if status.get("state") in {"queued", "running"}:
             write_json(
@@ -309,6 +356,10 @@ def dispatch() -> dict[str, Any]:
 
 @router.post("", status_code=202)
 def create(spec: ExperimentSpec, enqueue: bool = False) -> dict[str, Any]:
+    return _submit(spec, enqueue)
+
+
+def _submit(spec, enqueue, data_lock=None, parent=None):
     if set(spec.presets) & TRANSFORMERS.keys() and find_spec("torch") is None:
         raise HTTPException(
             422, "Install optional PyTorch to enable Transformer campaigns"
@@ -320,12 +371,15 @@ def create(spec: ExperimentSpec, enqueue: bool = False) -> dict[str, Any]:
             f"Estimated {cost['estimated_seconds']} s exceeds the {cost['budget_seconds']} s budget",
         )
     with lock:
-        if _running() and not enqueue:
+        if not _slot(spec) and not enqueue:
             raise HTTPException(409, "An experiment is already running")
         folder = root() / str(uuid4())
         write_spec(folder, spec)
+        if data_lock is not None:
+            write_json(folder / "data_lock.json", data_lock)
+            write_json(folder / "reproduction.json", {"source": parent})
         try:
-            if not _running():
+            if _slot(spec):
                 _launch(folder)
         except OSError as exc:
             _mark_launch_failure(folder)
@@ -366,7 +420,7 @@ def cancel(experiment: UUID) -> dict[str, Any]:
     folder = folder_of(experiment)
     (folder / "cancel").write_text("requested", encoding="utf-8")
     with lock:
-        if active_id != folder.name or not _running():
+        if folder.name not in _active():
             status = read_json(folder / "status.json")
             if status.get("state") in {"queued", "running"}:
                 write_json(
@@ -380,10 +434,13 @@ def cancel(experiment: UUID) -> dict[str, Any]:
 def resume(experiment: UUID, enqueue: bool = False) -> dict[str, Any]:
     folder = folder_of(experiment)
     with lock:
-        if _running() and (not enqueue or active_id == folder.name):
+        spec = ExperimentSpec.model_validate(read_json(folder / "spec.json")["spec"])
+        if folder.name in _active() or (not _slot(spec) and not enqueue):
             raise HTTPException(409, "An experiment is already running")
         if _status(folder).get("state") == "complete":
-            raise HTTPException(409, "Experiment already complete")
+            verifier = Runner(folder, data_dir())
+            if all(verifier._completed(r) for r in verifier.spec.runs()):
+                raise HTTPException(409, "Experiment already complete")
         (folder / "cancel").unlink(missing_ok=True)
         write_json(
             folder / "status.json",
@@ -394,7 +451,7 @@ def resume(experiment: UUID, enqueue: bool = False) -> dict[str, Any]:
             },
         )
         try:
-            if not _running():
+            if _slot(spec):
                 _launch(folder)
         except OSError as exc:
             _mark_launch_failure(folder)
@@ -434,6 +491,39 @@ def _summary(report: dict[str, Any]) -> dict[str, Any]:
 @router.get("/{experiment}/runs")
 def runs(experiment: UUID) -> list[dict[str, Any]]:
     return [_summary(r) for r in _reports(folder_of(experiment))]
+
+
+@router.post("/{experiment}/reproduce", status_code=202)
+def reproduce(experiment: UUID) -> dict:
+    folder = folder_of(experiment)
+    runner = Runner(folder, data_dir())
+    reports = _reports(folder)
+    try:
+        revision = clean_revision()
+        if len(reports) != len(runner.spec.runs()) or any(
+            r.get("state") not in {"complete", "pruned"} or r.get("clean_revision") != revision
+            for r in reports
+        ):
+            raise ValueError(
+                "Exact reproduction requires a completed campaign on its recorded clean revision"
+            )
+        runtime_path = folder / "runtime_lock.json"
+        if runtime_path.exists() and read_json(runtime_path) != runner.runtime_identity():
+            raise ValueError("Restore the recorded training dependencies to reproduce")
+        for run in runner.spec.runs():
+            report = read_json(folder / "runs" / f"{run.key}.json")
+            if report["state"] == "pruned":
+                search = read_json(folder / "search" / (run.feature_profile + ".json"))
+                if search["spec_fingerprint"] != runner.fingerprint or run.preset in search["finalists"]:
+                    raise ValueError("Pruned run differs from the frozen search history")
+            elif not runner._completed(run):
+                raise ValueError("Original checkpoint identity could not be verified")
+        if not (folder / "data_lock.json").exists():
+            raise ValueError("Missing original data lock")
+        runner.verify_data(load_frames(runner.spec.sources, data_dir()))
+    except (ValueError, OSError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return _submit(runner.spec, True, read_json(folder / "data_lock.json"), folder.name)
 
 
 @router.get("/{experiment}/datasets")
@@ -498,7 +588,11 @@ def _recorded_replay(
         paths = [p for p in paths if p.name == f"{key}__{part}__{asset}.json"]
     if not paths:
         raise HTTPException(404, "Generate the replay first")
-    return read_json(paths[0])
+    replay = read_json(paths[0])
+    identity = replay.get("checkpoint_sha256")
+    if identity and identity != read_json(folder / "runs" / f"{key}.json").get("checkpoint_sha256"):
+        raise HTTPException(409, "Checkpoint changed; regenerate the replay")
+    return replay
 
 
 @router.get("/{experiment}/runs/{key}/replay")
@@ -552,6 +646,9 @@ def replay_explanation(
 
 
 class HoldoutPlan(BaseModel):
+    comparators: tuple[str, ...] = ()
+    sessions: list[date]
+    hypothesis: str
     key: str
     start: date
     end: date
@@ -564,7 +661,14 @@ def lock_holdout(experiment: UUID, plan: HoldoutPlan) -> dict[str, Any]:
             raise HTTPException(409, "Wait until the worker finishes")
         try:
             return freeze(
-                folder_of(experiment), data_dir(), plan.key, plan.start, plan.end
+                folder_of(experiment),
+                data_dir(),
+                plan.key,
+                plan.start,
+                plan.end,
+                plan.sessions,
+                plan.hypothesis,
+                plan.comparators,
             )
         except (ValueError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
@@ -576,7 +680,8 @@ def holdout(experiment: UUID) -> dict[str, Any]:
     path = folder / "holdout_plan.json"
     return {
         "plan": read_json(path) if path.is_file() else None,
-        "consumed": (folder / "holdout_consumed.json").is_file(),
+        "consumed": (folder / "holdout_consumed.json").is_file()
+        or (path.is_file() and (root() / "final_holdout_consumed.json").is_file()),
         "result_available": (folder / "holdout_result.json").is_file(),
     }
 

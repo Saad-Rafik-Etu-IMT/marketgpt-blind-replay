@@ -74,6 +74,7 @@ export function CampaignForm({
   onCreated: (id: string) => void;
   existingSpec?: Spec;
 }) {
+  const hardware = useQuery({queryKey:["lab-hardware"], queryFn:() => laboratoryApi<{logical_cpus:number; threads_per_worker:number; worker_limit:number; active_workers:number; cuda_devices:{name:string;free_mib:number}[]; probe_error:string|null}>("/hardware"), staleTime:15000});
   const [spec, set] = useState<Spec>(initial);
   const [template, setTemplate] = useState("");
   const [estimate, setEstimate] = useState<Estimate>();
@@ -92,6 +93,7 @@ export function CampaignForm({
   const profile = catalogue.experiment_profiles.find(
     (p) => p.id === spec.profile,
   );
+  const seeds = spec.seeds ?? Array.from({ length: profile?.seeds ?? 1 }, (_, index) => index);
   async function action(start: boolean) {
     const issue = configurationError(spec, catalogue, sources, 4);
     if (issue) {
@@ -146,7 +148,7 @@ export function CampaignForm({
             set({
               ...existingSpec,
               name: existingSpec.name.slice(0, 68) + " copy",
-              report_validation: false,
+              report_validation: existingSpec.report_validation,
             });
             setEstimate(undefined);
             setEstimateRevision(-1);
@@ -209,6 +211,7 @@ export function CampaignForm({
                   ))}
                 </select>
               </label>
+              <label>Primary hypothesis<input maxLength={500} value={spec.hypothesis ?? ""} onChange={e => patch({hypothesis:e.target.value || null})} /></label>
               <label>
                 Campaign name
                 <input
@@ -227,13 +230,26 @@ export function CampaignForm({
         {step === 3 && (
           <>
             <h3>04 · Control the research budget</h3>
+            {hardware.data && <p>{hardware.data.logical_cpus} logical CPUs · {hardware.data.threads_per_worker} thread(s) per worker · {hardware.data.active_workers}/{hardware.data.worker_limit} workers active · {hardware.data.probe_error ?? (hardware.data.cuda_devices.map(d => d.name + " (" + d.free_mib + " MiB free)").join(", ") || "No CUDA device reported")}</p>}
+            <fieldset className="lab-choice">
+              <legend>Paired training seeds</legend>
+              {seeds.map((seed, index) => (
+                <label key={index}>
+                  Seed {index + 1}
+                  <input type="number" min={0} max={2147483647}
+                    value={Number.isFinite(seed) ? seed : ""}
+                    onChange={event => patch({ seeds: seeds.map((v, i) =>
+                      i === index ? event.target.valueAsNumber : v) })} />
+                </label>
+              ))}
+            </fieldset>
             <div className="lab-two">
               <label>
                 Training profile
                 <select
                   value={spec.profile}
                   onChange={(e) =>
-                    patch({ profile: e.target.value, epochs: null })
+                    patch({ profile: e.target.value, epochs: null, seeds: null })
                   }
                 >
                   {catalogue.experiment_profiles.map((p) => (
@@ -270,6 +286,12 @@ export function CampaignForm({
                   }
                 />
               </label>
+              <label>Walk-forward folds
+                <input type="number" min={spec.profile === "confirmation" ? 3 : 1} max={8} placeholder={spec.profile === "confirmation" ? "3" : "Disabled"} value={spec.walk_forward_folds ?? ""} onChange={e => patch({walk_forward_folds: e.target.value ? Number(e.target.value) : null, rolling_train_dates:null})}/>
+              </label>
+              <label>Rolling training window (dates)
+                <input type="number" disabled={!spec.walk_forward_folds && spec.profile !== "confirmation"} min={100} max={10000} placeholder="Expanding history" value={spec.rolling_train_dates ?? ""} onChange={e => patch({rolling_train_dates:e.target.value ? Number(e.target.value) : null})}/>
+              </label>
               <label>
                 Automatic evaluation
                 <select
@@ -297,6 +319,7 @@ export function CampaignForm({
               change={(items) => {
                 const added = items.find((x) => !spec.sources.includes(x));
                 patch({
+                  held_out_assets: [], primary_asset: null,
                   sources: added?.startsWith("synthetic")
                     ? [added]
                     : added
@@ -305,6 +328,12 @@ export function CampaignForm({
                 });
               }}
             />
+            <label>Unseen asset for historical validation
+              <select value={spec.held_out_assets?.[0] ?? ""} onChange={e => patch({ held_out_assets: e.target.value ? [e.target.value] : [], primary_asset:null })}>
+                <option value="">All assets participate in training</option>
+                {(spec.sources.some(s => s === "synthetic" || s === "synthetic_signal") ? ["SYN_A", "SYN_B"] : spec.sources.length > 1 ? spec.sources : []).map(s => <option key={s}>{s}</option>)}
+              </select>
+            </label>
             <MultiSelect
               title="Feature profiles"
               choices={catalogue.feature_profiles.filter((p) => p.available)}
@@ -414,13 +443,15 @@ export function CampaignForm({
                         e.target.value === "none"
                           ? null
                           : {
-                              method: e.target.value as "random" | "grid",
+                              method: e.target.value as "random" | "grid" | "successive_halving" | "bayesian",
                               budget: 3,
                             },
                     })
                   }
                 >
                   <option value="none">Preset comparison</option>
+                  <option value="successive_halving">Successive halving (two stages)</option>
+                  <option value="bayesian">Bayesian search (finite pool)</option>
                   <option value="random">Bounded random search</option>
                   <option value="grid">Bounded grid</option>
                 </select>
@@ -665,6 +696,9 @@ export function configurationError(
   if (transformer && !catalogue.transformer_available)
     return "Install optional PyTorch to enable the Transformer.";
   if (stage < 3) return "";
+  if (spec.seeds && (new Set(spec.seeds).size !== spec.seeds.length ||
+      spec.seeds.some(seed => !Number.isInteger(seed) || seed < 0 || seed > 2147483647)))
+    return "Choose distinct nonnegative integer seeds up to 2147483647.";
   const max =
     catalogue.experiment_profiles.find((p) => p.id === spec.profile)
       ?.max_epochs ?? 60;

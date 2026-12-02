@@ -25,7 +25,7 @@ export async function laboratoryApi<T>(path = "", body?: unknown): Promise<T> {
 }
 
 export type Search = {
-  method: "random" | "grid";
+  method: "random" | "grid" | "successive_halving" | "bayesian";
   budget: number;
   seed?: number;
   learning_rates?: number[];
@@ -34,10 +34,15 @@ export type Search = {
   batch_sizes?: number[];
 };
 export type Spec = {
+  seeds?: number[] | null;
+  hypothesis?: string | null;
   name: string;
   profile: string;
   sources: string[];
   primary_asset?: string | null;
+  held_out_assets?: string[];
+  walk_forward_folds?: number | null;
+  rolling_train_dates?: number | null;
   feature_profiles: string[];
   presets: string[];
   targets: string[];
@@ -94,6 +99,7 @@ export type Source = {
   rows?: number;
   first?: string;
   last?: string;
+  error?: string;
   provenance_match?: boolean | null;
 };
 export type Status = {
@@ -177,6 +183,7 @@ export type Estimate = {
 export type Comparison = {
   mean_difference: number;
   interval_95: [number | null, number | null];
+  familywise?: { interval: [number | null, number | null]; family_size: number; verdict: string };
   verdict: string;
   dates: number;
 };
@@ -220,6 +227,7 @@ export type EvaluationEntry = {
   >;
 };
 export type Evaluation = {
+  registry?: { eligible_count:number; candidates:{preset:string;feature_profile:string;target:string;state:string;reasons:string[]}[] };
   part: string;
   results: EvaluationEntry[];
   notes: string[];

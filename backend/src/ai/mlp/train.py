@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 
 from src.ai.mlp.config import Clip, Norm, Optimizer, TrainConfig
+from src.ai.mlp.continuation import EpochStore
 from src.ai.mlp.network import MLP, Params, is_decayed, is_trainable
 from src.targets import get_target
 
@@ -146,6 +147,8 @@ def train(
     data: TrainingData,
     config: TrainConfig,
     on_epoch: Callable[[dict[str, Any]], None] | None = None,
+    *,
+    continuation: EpochStore | None = None,
 ) -> TrainResult:
     """Train ``model`` in place; ``on_epoch(record)`` may raise to cancel (T6 orchestration)."""
     if len(data.x_train) == 0 or len(data.x_select) == 0:
@@ -167,7 +170,24 @@ def train(
     best_total, best_params, best_epoch, waited, step = np.inf, None, 0, 0, 0
     n = len(data.x_train)
     stopped_early = False
-    for epoch in range(1, config.epochs + 1):
+    restored = continuation.restore() if continuation else None
+    if restored is not None:
+        meta, groups = restored
+        model.params, best_params = groups["current"], groups["best"]
+        moment1, moment2 = groups["moment1"], groups["moment2"]
+        rng.bit_generator.state = meta["rng"]
+        history, best_total, best_epoch = (
+            meta["history"],
+            meta["best_total"],
+            meta["best_epoch"],
+        )
+        waited, step, stopped_early = (
+            meta["waited"],
+            meta["step"],
+            meta["stopped_early"],
+        )
+    first = config.epochs + 1 if stopped_early else len(history) + 1
+    for epoch in range(first, config.epochs + 1):
         lr = config.learning_rate_at(epoch)
         order = rng.permutation(n)
         for start in range(0, n, config.batch_size):
@@ -221,8 +241,6 @@ def train(
             ),
         }
         history.append(record)
-        if on_epoch is not None:
-            on_epoch(record)
         if not np.isfinite(record["select_loss"]):
             raise TrainingDivergedError(
                 f"non-finite selection loss at epoch {epoch}", history
@@ -234,7 +252,26 @@ def train(
             waited += 1
             if config.patience is not None and waited >= config.patience:
                 stopped_early = True
-                break
+        if continuation:
+            continuation.save(
+                {
+                    "history": history,
+                    "rng": rng.bit_generator.state,
+                    "best_total": best_total,
+                    "best_epoch": best_epoch,
+                    "step": step,
+                    "waited": waited,
+                    "stopped_early": stopped_early,
+                },
+                current=model.params,
+                best=best_params,
+                moment1=moment1,
+                moment2=moment2,
+            )
+        if on_epoch is not None:
+            on_epoch(record)
+        if stopped_early:
+            break
 
     assert best_params is not None
     model.params = best_params

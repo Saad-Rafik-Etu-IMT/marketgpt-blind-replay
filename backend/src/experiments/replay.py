@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from src.ai.baselines import BuyAndHoldPlayer, MovingAverageCrossoverPlayer
@@ -15,13 +16,14 @@ from src.eval.execution import (
     resolve_outcome,
     start_benchmark_session,
 )
-from src.experiments.models import load_registered
+from src.experiments.models import load_run_model
 from src.experiments.runner import Runner, _finite
 from src.experiments.sources import load_frames
 from src.features.canonical import to_canonical
 from src.models.market import OHLCVBarORM
 from src.services.portfolio_service import current_snapshot
 from src.services.replay_engine import step_session
+from src.services.risk_service import compute_metrics
 from src.services.study_artifacts import read_json, write_json
 from src.targets import softmax
 
@@ -69,7 +71,7 @@ def replay_run(
     ds = next(d for d in datasets if d.target.id == TARGET)
     if report["dataset_fingerprints"][TARGET] != ds.fingerprint:
         raise ValueError("Dataset changed since training")
-    model = load_registered(folder / report["checkpoint"], expected_columns=ds.columns)
+    model = load_run_model(folder, report, expected_columns=ds.columns)
     asset = asset or runner.spec.primary_asset or next(iter(frames))
     if asset not in frames:
         raise ValueError("Selected asset is not in this campaign")
@@ -84,7 +86,7 @@ def replay_run(
     first, last = int(rows["bar"].iloc[0]), int(rows["bar"].iloc[-1])
     start = first - max(ds.lookback, 64)
     start = max(0, start)
-    if first - start < 64 or last + 1 >= len(frame):
+    if first - start < 64 or last + 2 >= len(frame):
         raise ValueError("Insufficient warm-up or execution history")
     segment = frame.iloc[start : last + 2]
     anchor = float(segment.iloc[0]["close"] / segment.iloc[0]["adjusted_close"])
@@ -149,6 +151,30 @@ def replay_run(
                         )
                     )
                     equity.append(snapshot.equity)
+                risk = compute_metrics(db, sid)
+                # Independent of the next-close snapshots: mark the actual final holding
+                # at the exit reference of its last scored decision, without assuming a fill.
+                mark = None
+                if events:
+                    final = events[-1]["portfolio"]
+                    bar = start + events[-1]["decision"]["decision_bar_index"] + 2
+                    price = float(frame.iloc[bar]["adj_open"] * anchor)
+                    value = final["cash"] + sum(
+                        pos["quantity"] * pos["multiplier"] * price
+                        for pos in final["positions"]
+                    )
+                    mark = {
+                        "date": frame.index[bar].date().isoformat(),
+                        "reference_open": price,
+                        "equity": value,
+                        "gain": value / initial.equity - 1,
+                    }
+                returns = np.diff(equity) / np.asarray(equity[:-1])
+                downside = (
+                    float(np.sqrt(np.mean(np.minimum(returns, 0) ** 2)))
+                    if len(returns)
+                    else 0
+                )
                 players.append(
                     dict(
                         name=player.name,
@@ -159,6 +185,17 @@ def replay_run(
                         max_drawdown=max_drawdown(equity),
                         decisions=len(events),
                         state=session.status,
+                        final_target_horizon_mark=mark,
+                        fees=events[-1]["portfolio"]["total_fees"] if events else 0,
+                        sharpe=risk.sharpe_ratio,
+                        sortino_annualized_zero_mar=float(
+                            np.sqrt(252) * returns.mean() / downside
+                        )
+                        if downside
+                        and len(rows) == len(events)
+                        and rows["bar"].diff().dropna().eq(1).all()
+                        else None,
+                        trade_expectancy=risk.expectancy,
                     )
                 )
     finally:
@@ -173,6 +210,7 @@ def replay_run(
             profile=profile.model_dump(mode="json"),
             profile_hash=profile.sha256,
             dataset=ds.fingerprint,
+            checkpoint_sha256=report.get("checkpoint_sha256"),
             accounting="synthetic total-return index units",
             policy="fixed P(up) >= 0.5, long/flat; no fitting on evaluated rows",
             label="next-open to following-open; execution snapshot is next close",

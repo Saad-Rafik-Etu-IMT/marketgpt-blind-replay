@@ -98,7 +98,9 @@ def build_manifest(
 ) -> dict[str, object]:
     body: dict[str, object] = {
         "schema_version": SCHEMA_VERSION,
-        "spec": spec.model_dump(mode="json"),
+        "spec": spec.model_dump(
+            mode="json", exclude=set() if spec.held_out_assets else {"held_out_assets"}
+        ),
         "data": {
             name: {
                 "fingerprint": frame_fingerprint(frame),
@@ -193,3 +195,29 @@ def read_manifest(path: Path) -> dict[str, object]:
     ):
         raise ManifestError("manifest content does not match its fingerprint")
     return manifest
+
+
+def clean_revision():
+    revision = code_revision()
+    if (
+        revision == "unknown"
+        or subprocess.check_output(
+            [
+                "git",
+                "status",
+                "--porcelain",
+                "--untracked-files=normal",
+                "--",
+                "src",
+                "learning",
+                "config",
+                "pyproject.toml",
+                "requirements.lock",
+            ],
+            cwd=BACKEND_DIR,
+            text=True,
+            timeout=5,
+        ).strip()
+    ):
+        raise ValueError("A clean, identifiable backend revision is required")
+    return revision
