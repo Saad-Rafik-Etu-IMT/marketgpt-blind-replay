@@ -167,8 +167,14 @@ def check_adjustment(frame: pd.DataFrame) -> list[str]:
 
 def to_csv(frame: pd.DataFrame) -> str:
     out = frame[list(STANDARD_COLUMNS)].copy()
-    out["date"] = [pd.Timestamp(d).date().isoformat() for d in out["date"]]
-    out["volume"] = out["volume"].astype("int64")
+    dates = pd.to_datetime(out["date"], errors="raise")
+    if dates.dt.tz is not None or not dates.equals(dates.dt.normalize()):
+        raise DataPipelineError("Expected timezone-free daily session dates")
+    out["date"] = dates.dt.strftime("%Y-%m-%d")
+    volume = pd.to_numeric(out["volume"], errors="raise")
+    if ((volume < 0) | (volume >= 2**63) | (volume % 1 != 0)).any():
+        raise DataPipelineError("Volume must be a nonnegative integer within the supported range")
+    out["volume"] = volume.astype("int64")
     # Default float formatting round-trips exactly: raw prices are not rounded.
     return str(out.to_csv(index=False, lineterminator="\n"))
 
@@ -241,7 +247,10 @@ def run_download(
     for ticker in config.tickers:
         try:
             fetched = source.fetch(ticker, config.start, end)
-            if (pd.to_datetime(fetched["date"]) > pd.Timestamp(end)).any():
+            dates = pd.to_datetime(fetched["date"])
+            if (dates < pd.Timestamp(config.start)).any():
+                raise DataPipelineError("provider returned observations before the requested start")
+            if (dates > pd.Timestamp(end)).any():
                 raise DataPipelineError("provider returned observations after the requested end")
             csv_text, record = process_ticker(fetched, ticker, split_config)
         except Exception as exc:  # report every ticker's failure (including network) together

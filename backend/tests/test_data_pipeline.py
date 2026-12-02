@@ -427,3 +427,18 @@ def test_library_download_is_bounded_even_if_provider_ignores_end(tmp_path, spli
         run_download(make_config(("SPY",)), source, tmp_path / "out", split_config)
     assert source.calls == [("SPY", date(2015, 1, 1), split_config.validation_end)]
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("volume", [-0.5, 1.75, 2**63])
+def test_serialization_refuses_lossy_volume(tmp_path, split_config, volume):
+    frame = synthetic_frame().iloc[:8].copy()
+    frame["volume"] = volume
+    with pytest.raises(DataPipelineError, match="nonnegative integer"):
+        run_download(make_config(("SPY",)), FakeSource({"SPY": frame}), tmp_path / "out", split_config)
+
+
+def test_serialization_refuses_intraday_timestamp(tmp_path, split_config):
+    frame = synthetic_frame().iloc[:8].copy()
+    frame["date"] = pd.to_datetime(frame["date"]) + pd.Timedelta(hours=13)
+    with pytest.raises(DataPipelineError, match="daily session dates"):
+        run_download(make_config(("SPY",)), FakeSource({"SPY": frame}), tmp_path / "out", split_config)
