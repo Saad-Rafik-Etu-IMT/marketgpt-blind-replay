@@ -27,6 +27,7 @@ test("research laboratory runs a real synthetic campaign and preserves the selec
   await page.getByLabel("Campaign name").fill("E2E laboratory");
   for (let i = 0; i < 3; i++)
     await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByLabel("Seed 1", { exact: true }).fill("17");
   await page.getByLabel("Maximum epochs").fill("1");
   await page.getByLabel("Automatic evaluation").selectOption("no");
   await page.getByRole("button", { name: "Continue", exact: true }).click();

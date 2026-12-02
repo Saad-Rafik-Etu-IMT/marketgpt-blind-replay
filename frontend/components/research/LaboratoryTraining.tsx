@@ -93,6 +93,7 @@ export function CampaignForm({
   const profile = catalogue.experiment_profiles.find(
     (p) => p.id === spec.profile,
   );
+  const seeds = spec.seeds ?? Array.from({ length: profile?.seeds ?? 1 }, (_, index) => index);
   async function action(start: boolean) {
     const issue = configurationError(spec, catalogue, sources, 4);
     if (issue) {
@@ -230,13 +231,25 @@ export function CampaignForm({
           <>
             <h3>04 · Control the research budget</h3>
             {hardware.data && <p>{hardware.data.logical_cpus} logical CPUs · {hardware.data.threads_per_worker} thread(s) per worker · {hardware.data.active_workers}/{hardware.data.worker_limit} workers active · {hardware.data.probe_error ?? (hardware.data.cuda_devices.map(d => d.name + " (" + d.free_mib + " MiB free)").join(", ") || "No CUDA device reported")}</p>}
+            <fieldset className="lab-choice">
+              <legend>Paired training seeds</legend>
+              {seeds.map((seed, index) => (
+                <label key={index}>
+                  Seed {index + 1}
+                  <input type="number" min={0} max={2147483647}
+                    value={Number.isFinite(seed) ? seed : ""}
+                    onChange={event => patch({ seeds: seeds.map((v, i) =>
+                      i === index ? event.target.valueAsNumber : v) })} />
+                </label>
+              ))}
+            </fieldset>
             <div className="lab-two">
               <label>
                 Training profile
                 <select
                   value={spec.profile}
                   onChange={(e) =>
-                    patch({ profile: e.target.value, epochs: null })
+                    patch({ profile: e.target.value, epochs: null, seeds: null })
                   }
                 >
                   {catalogue.experiment_profiles.map((p) => (
@@ -683,6 +696,9 @@ export function configurationError(
   if (transformer && !catalogue.transformer_available)
     return "Install optional PyTorch to enable the Transformer.";
   if (stage < 3) return "";
+  if (spec.seeds && (new Set(spec.seeds).size !== spec.seeds.length ||
+      spec.seeds.some(seed => !Number.isInteger(seed) || seed < 0 || seed > 2147483647)))
+    return "Choose distinct nonnegative integer seeds up to 2147483647.";
   const max =
     catalogue.experiment_profiles.find((p) => p.id === spec.profile)
       ?.max_epochs ?? 60;

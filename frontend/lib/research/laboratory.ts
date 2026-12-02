@@ -34,6 +34,7 @@ export type Search = {
   batch_sizes?: number[];
 };
 export type Spec = {
+  seeds?: number[] | null;
   hypothesis?: string | null;
   name: string;
   profile: string;
