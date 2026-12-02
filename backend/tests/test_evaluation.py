@@ -412,21 +412,21 @@ def test_api_evaluate_and_read(finished, monkeypatch):
 
 
 def test_future_mutation_preserves_registered_predictions_and_decisions(finished):
+    from src.datasets import DatasetSpec, build_dataset
     from src.experiments.models import load_run_model
     from src.experiments.replay import RegisteredPlayer
-    from src.experiments.runner import Runner
     from src.experiments.sources import synthetic_frames
     from src.services.study_artifacts import read_json
 
-    data, folder = finished
-    runner = Runner(folder, data)
+    _, folder = finished
     report = read_json(next((folder / "runs").glob("returns_plus_volatility*.json")))
     model = load_run_model(folder, report)
     frames = synthetic_frames()
-    profile = report["feature_profile"]
+    manifest = read_json(folder / "datasets" / (report["feature_profile"] + "__direction_binary_v1.json"))
+    spec = DatasetSpec.model_validate(manifest["spec"])
 
     def predictions():
-        ds = runner._datasets(frames, profile)[0].parts["validation"]
+        ds = build_dataset(frames, spec).parts["validation"]
         player = RegisteredPlayer(model)
         cut = pd.Timestamp("2019-01-02")
         early = ds.x_raw[pd.to_datetime(ds.index["date"]) <= cut]
