@@ -409,3 +409,42 @@ def test_api_evaluate_and_read(finished, monkeypatch):
     assert client.post(f"/api/experiments/{queued.name}/evaluate").status_code == 409
     monkeypatch.setattr(routes_experiments, "_running", lambda: True)
     assert client.post(f"/api/experiments/{folder.name}/evaluate").status_code == 409
+
+
+def test_future_mutation_preserves_registered_predictions_and_decisions(finished):
+    from src.experiments.models import load_run_model
+    from src.experiments.replay import RegisteredPlayer
+    from src.experiments.runner import Runner
+    from src.experiments.sources import synthetic_frames
+    from src.services.study_artifacts import read_json
+
+    data, folder = finished
+    runner = Runner(folder, data)
+    report = read_json(next((folder / "runs").glob("returns_plus_volatility*.json")))
+    model = load_run_model(folder, report)
+    frames = synthetic_frames()
+    profile = report["feature_profile"]
+
+    def predictions():
+        ds = runner._datasets(frames, profile)[0].parts["validation"]
+        player = RegisteredPlayer(model)
+        cut = pd.Timestamp("2019-01-02")
+        early = ds.x_raw[pd.to_datetime(ds.index["date"]) <= cut]
+        later = ds.x_raw[pd.to_datetime(ds.index["date"]) > cut]
+        decisions = []
+        for row in early[::25]:
+            player.row = row[None, :]
+            decisions.append(player.decide(None))
+        return model.predict_raw_features(early), decisions, later
+
+    before, decisions, later = predictions()
+    for frame in frames.values():
+        mask = frame.index > "2019-01-02"
+        factors = np.linspace(1.05, 2, mask.sum())
+        for column in ("open", "high", "low", "close", "adjusted_close"):
+            frame.loc[mask, column] *= factors
+    after, changed_decisions, changed_later = predictions()
+    assert len(decisions) > 5 and changed_decisions == decisions
+    for target in before:
+        np.testing.assert_array_equal(before[target], after[target])
+    assert not np.array_equal(later, changed_later)
