@@ -239,8 +239,8 @@ def _broken_ohlc() -> pd.DataFrame:
 
 def _gap_too_short() -> pd.DataFrame:
     frame = synthetic_frame()
-    january_2020 = frame["date"].map(lambda d: date(2020, 1, 1) <= d <= date(2020, 1, 31))
-    keep = ~january_2020 | (frame.index.isin(frame[january_2020].index[:3]))
+    development_gap = frame["date"].map(lambda d: date(2017, 1, 1) <= d <= date(2017, 3, 31))
+    keep = ~development_gap | (frame.index.isin(frame[development_gap].index[:3]))
     return frame[keep].reset_index(drop=True)
 
 
@@ -248,7 +248,7 @@ def _gap_too_short() -> pd.DataFrame:
     ("bad", "message"),
     [
         (_broken_ohlc(), "high"),
-        (_gap_too_short(), "validation/test gap"),
+        (_gap_too_short(), "train/validation gap"),
         (synthetic_frame().iloc[0:0], "no rows"),
         (synthetic_frame().drop(columns=["adjusted_close"]), "lacks column"),
         (pd.concat([synthetic_frame().iloc[:3], synthetic_frame().iloc[2:]]), "date"),
