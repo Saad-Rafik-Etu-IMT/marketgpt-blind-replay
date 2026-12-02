@@ -43,7 +43,7 @@ def weekdays(start: date, end: date) -> list[date]:
 
 def synthetic_frame(
     start: date = date(2015, 1, 1),
-    end: date = date(2021, 6, 30),
+    end: date = date(2019, 12, 31),
     dividend_every: int = 63,
     dividend: float = 0.5,
 ) -> pd.DataFrame:
@@ -169,7 +169,7 @@ def test_download_writes_raw_and_adjusted_prices_with_provenance(
     provenance = run_download(make_config(), FakeSource(frames), out, split_config, now=NOW)
 
     assert sorted(p.name for p in out.iterdir()) == ["SPY.csv", "TLT.csv", PROVENANCE_FILE]
-    assert [p.name for p in out.parent.iterdir()] == ["yfinance"]  # no staging leftovers
+    assert sorted(p.name for p in out.parent.iterdir()) == ["yfinance", "yfinance-versions"]
     for ticker, expected in frames.items():
         path = out / f"{ticker}.csv"
         written = read_csv(path)
@@ -185,14 +185,15 @@ def test_download_writes_raw_and_adjusted_prices_with_provenance(
         assert (record.first_date, record.last_date) == (expected["date"].iloc[0], expected["date"].iloc[-1])
         assert record.dropped_rows == []
         assert sum(record.split_bars.values()) == record.rows
-        assert min(record.split_bars[s] for s in ("train", "gap", "validation", "test")) > 0
+        assert min(record.split_bars[s] for s in ("train", "gap", "validation")) > 0
+        assert record.split_bars["test"] == 0
 
     stored = Provenance.model_validate_json((out / PROVENANCE_FILE).read_text(encoding="utf-8"))
     assert stored == provenance
     assert stored.source == "yfinance" and stored.source_version == "fake-1.0"
     assert stored.terms_status == "approved"
     assert stored.retrieved_at == NOW
-    assert (stored.requested_start, stored.requested_end) == (date(2015, 1, 1), None)
+    assert (stored.requested_start, stored.requested_end) == (date(2015, 1, 1), split_config.validation_end)
     assert stored.adjustment_convention == FakeSource.adjustment_convention
     assert "fills" in stored.columns["adjusted_close"]
     assert stored.split_config == split_config
@@ -219,7 +220,12 @@ def test_rerun_replaces_previous_download(tmp_path: Path, split_config: SplitCon
     (out / "OLD.csv").write_text("stale", encoding="utf-8")
     run_download(make_config(("SPY",)), FakeSource({"SPY": synthetic_frame()}), out, split_config)
     assert sorted(p.name for p in out.iterdir()) == ["SPY.csv", PROVENANCE_FILE]
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["out", "out-versions"]
+    original = next((tmp_path / "out-versions").glob("*/SPY.csv"))
+    first = original.read_bytes()
+    run_download(make_config(("SPY",)), FakeSource({"SPY": synthetic_frame(dividend=0.1)}), out, split_config)
+    assert first == original.read_bytes() != (out / "SPY.csv").read_bytes()
+    assert len(list((tmp_path / "out-versions").glob("*/provenance.json"))) == 2
 
 
 # --- All-or-nothing failures -----------------------------------------------
@@ -413,4 +419,11 @@ def test_cli_refuses_pending_terms(tmp_path: Path, capsys: pytest.CaptureFixture
     assert code == 1
     assert "refused" in capsys.readouterr().err
     assert source.calls == []
+    assert not (tmp_path / "out").exists()
+
+def test_library_download_is_bounded_even_if_provider_ignores_end(tmp_path, split_config):
+    source = FakeSource({"SPY": synthetic_frame(end=date(2020, 1, 3))})
+    with pytest.raises(DataPipelineError, match="after the requested end"):
+        run_download(make_config(("SPY",)), source, tmp_path / "out", split_config)
+    assert source.calls == [("SPY", date(2015, 1, 1), split_config.validation_end)]
     assert not (tmp_path / "out").exists()

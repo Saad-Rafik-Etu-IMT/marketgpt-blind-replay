@@ -156,6 +156,7 @@ def export_report(folder: Path, kind: str) -> tuple[str, str]:
                 "| Configuration | Target | Rows | Ensemble loss | Strongest baseline | Paired difference | Familywise 95% interval | Screening |",
                 "|---|---|---:|---:|---|---:|---|---|",
             ]
+            shifts = []
             for entry in evaluation["results"]:
                 baseline = entry["strongest_baseline"]
                 comparison = entry["baselines"][baseline]["comparison"]
@@ -165,10 +166,11 @@ def export_report(folder: Path, kind: str) -> tuple[str, str]:
                 )
                 if entry.get("importance"):
                     top = entry["importance"][0]
-                    lines.append("")
-                    lines.append(
-                        f"Feature shift ({entry['feature_profile']}, {entry['target']}): {top['feature']}, loss change {top['loss_increase']:.5g}."
+                    shifts.append(
+                        f"- Feature shift ({entry['feature_profile']}, {entry['target']}): {top['feature']}, loss change {top['loss_increase']:.5g}."
                     )
+            if shifts:
+                lines.extend(["", *shifts])
             if evaluation.get("registry"):
                 lines.extend(
                     [

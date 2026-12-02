@@ -81,7 +81,7 @@ def test_recovery_checks_weight_content_and_serializes_ledger(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 
     from src.experiments import ExperimentSpec, Runner, write_spec
-    from src.experiments.locking import writer_lock
+    from src.services.artifact_lock import writer_lock
     from src.services.study_artifacts import read_json
 
     folder = tmp_path / "experiments" / "example"
@@ -193,3 +193,17 @@ def test_scheduler_respects_cpu_slots_and_gpu_reservation(tmp_path, monkeypatch)
     assert api._slot(ExperimentSpec(name="CPU"))
     monkeypatch.setattr(api, "capacity", lambda: {"worker_limit": 1})
     assert not api._slot(ExperimentSpec(name="CPU"))
+
+
+def test_resume_refuses_changed_runtime(tmp_path):
+    from src.experiments import ExperimentSpec, Runner, write_spec
+    from src.services.study_artifacts import read_json, write_json
+
+    folder = tmp_path / "campaign"
+    write_spec(folder, ExperimentSpec(name="runtime identity"))
+    runner = Runner(folder, tmp_path)
+    runner.verify_runtime()
+    path = folder / "runtime_lock.json"
+    write_json(path, {**read_json(path), "python": "different"})
+    assert runner.run()["state"] == "failed"
+    assert "runtime changed" in read_json(folder / "status.json")["message"]

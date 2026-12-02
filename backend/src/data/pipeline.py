@@ -28,6 +28,7 @@ from typing_extensions import Self
 from src.config import BACKEND_DIR
 from src.data.sources import STANDARD_COLUMNS, PriceSource
 from src.data.split import Split, SplitConfig, SplitError, assign_splits, validate_gaps
+from src.services.artifact_lock import writer_lock
 from src.services.data_validator import validate_csv_content
 
 DEFAULT_DATA_SOURCES_PATH: Path = BACKEND_DIR / "config" / "data_sources.json"
@@ -231,13 +232,16 @@ def run_download(
     if source.name != config.source:
         raise DataPipelineError(f"source '{source.name}' does not match config '{config.source}'")
 
+    end = min(config.end or split_config.validation_end, split_config.validation_end)
+    if config.start > end:
+        raise DataPipelineError("Requested range lies outside the development period")
     outputs: dict[str, str] = {}
     records: list[TickerProvenance] = []
     errors: list[str] = []
     for ticker in config.tickers:
         try:
-            fetched = source.fetch(ticker, config.start, config.end)
-            if config.end is not None and (pd.to_datetime(fetched["date"]) > pd.Timestamp(config.end)).any():
+            fetched = source.fetch(ticker, config.start, end)
+            if (pd.to_datetime(fetched["date"]) > pd.Timestamp(end)).any():
                 raise DataPipelineError("provider returned observations after the requested end")
             csv_text, record = process_ticker(fetched, ticker, split_config)
         except Exception as exc:  # report every ticker's failure (including network) together
@@ -256,12 +260,27 @@ def run_download(
         adjustment_convention=source.adjustment_convention,
         columns=COLUMN_ROLES,
         requested_start=config.start,
-        requested_end=config.end,
+        requested_end=end,
         retrieved_at=now or datetime.now(timezone.utc),
         split_config=split_config,
         tickers=records,
     )
-    _write_atomically(out_dir, outputs, provenance)
+    # Preserve each acquisition before publishing the replaceable compatibility view.
+    # Archived files are independent copies: manual changes to the view cannot change history.
+    archive = out_dir.parent / (out_dir.name + "-versions")
+    archive.mkdir(parents=True, exist_ok=True)
+    identity = hashlib.sha256(provenance.model_dump_json().encode()).hexdigest()
+    with writer_lock(archive / "publication.sqlite3"):
+        snapshot = archive / identity
+        if snapshot.exists():
+            if ((snapshot / PROVENANCE_FILE).read_text(encoding="utf-8").strip()
+                    != provenance.model_dump_json(indent=2)
+                    or any(hashlib.sha256((snapshot / r.file).read_bytes()).hexdigest() != r.sha256
+                           for r in records)):
+                raise DataPipelineError("Archived acquisition differs from its manifest")
+        else:
+            _write_atomically(snapshot, outputs, provenance)
+        _write_atomically(out_dir, outputs, provenance)
     return provenance
 
 

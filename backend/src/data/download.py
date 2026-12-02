@@ -38,12 +38,10 @@ def main(
     try:
         config = load_data_sources_config(args.config)
         split_config = load_split_config(args.split_config)
-        # Development acquisition must be bounded at the provider, before any bars arrive.
-        end = min(config.end, split_config.validation_end) if config.end else split_config.validation_end
         tickers = tuple(args.ticker or config.tickers)
         if len(set(tickers)) != len(tickers) or set(tickers) - set(config.tickers):
             raise DataPipelineError("Choose distinct configured tickers")
-        config = DataSourcesConfig.model_validate({**config.model_dump(), "end": end, "tickers": tickers})
+        config = DataSourcesConfig.model_validate({**config.model_dump(), "tickers": tickers})
         source = (source_factory or (lambda name: SOURCES[name]()))(config.source)
         out_dir = args.out or get_settings().data_dir / "raw" / config.source
         existing = {p.stem for p in out_dir.glob("*.csv")}

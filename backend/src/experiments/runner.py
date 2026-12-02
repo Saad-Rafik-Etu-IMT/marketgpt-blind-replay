@@ -28,10 +28,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import platform
 import time
 import traceback
 from bisect import bisect_left
 from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -55,13 +57,14 @@ from src.datasets.cache import FeatureCache
 from src.datasets.folds import inner_cutoff
 from src.datasets.manifest import clean_revision, frame_fingerprint, read_manifest
 from src.experiments.contracts import target_contract
-from src.experiments.locking import writer_lock
+from src.experiments.estimate import MAX_ESTIMATED_SECONDS
 from src.experiments.models import load_run_model, register_transformer, train_reference
 from src.experiments.search import ADAPTIVE, screen
 from src.experiments.sources import load_frames
 from src.experiments.spec import TRANSFORMERS, ExperimentSpec, Run
 from src.features import DEFAULT_REGISTRY, get_profile
 from src.features.canonical import to_canonical
+from src.services.artifact_lock import writer_lock
 from src.services.study_artifacts import read_json, write_json
 from src.targets import get_target
 
@@ -178,12 +181,30 @@ class Runner:
     def _check(self) -> None:
         if (self.folder / "cancel").exists():
             raise CancelledError("cancelled by request")
-        limit = self.spec.max_minutes
-        if (
-            limit is not None
-            and self.previous_runtime + time.monotonic() - self.started > 60 * limit
-        ):
-            raise TimeBudgetError(f"time budget of {limit} minutes exceeded")
+        limit = min((self.spec.max_minutes or MAX_ESTIMATED_SECONDS / 60) * 60, MAX_ESTIMATED_SECONDS)
+        if self.previous_runtime + time.monotonic() - self.started > limit:
+            raise TimeBudgetError(f"time budget of {limit / 60:g} minutes exceeded")
+
+    def runtime_identity(self):
+        packages = {"numpy": np.__version__, "pandas": pd.__version__}
+        if set(self.spec.presets) & TRANSFORMERS.keys():
+            try:
+                packages["torch"] = version("torch")
+            except PackageNotFoundError:
+                packages["torch"] = None
+        return {"revision": self.revision, "python": platform.python_version(), "packages": packages}
+
+    def verify_runtime(self):
+        path = self.folder / "runtime_lock.json"
+        current = self.runtime_identity()
+        if path.is_file() and read_json(path) != current:
+            raise ValueError("Training runtime changed; restore its revision and dependencies to resume")
+        if not path.is_file():
+            for record in (self.folder / "runs").glob("*.json"):
+                revision = read_json(record).get("clean_revision")
+                if revision and revision != self.revision:
+                    raise ValueError("Stored runs belong to a different training revision")
+            write_json(path, current)
 
     # ------------------------------------------------------------ datasets
     def verify_data(self, frames) -> None:
@@ -573,6 +594,7 @@ class Runner:
         }
         self._write_status()
         try:
+            self.verify_runtime()
             frames = load_frames(self.spec.sources, self.data_dir)
             self.verify_data(frames)
             cached_profile, datasets, finalists = None, [], None
@@ -601,6 +623,7 @@ class Runner:
                         {
                             "key": run.key,
                             "state": "pruned",
+                            "clean_revision": self.revision,
                             "preset": run.preset,
                             "seed": run.seed,
                             "feature_profile": run.feature_profile,

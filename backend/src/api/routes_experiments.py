@@ -501,12 +501,23 @@ def reproduce(experiment: UUID) -> dict:
     try:
         revision = clean_revision()
         if len(reports) != len(runner.spec.runs()) or any(
-            r.get("state") != "complete" or r.get("clean_revision") != revision
+            r.get("state") not in {"complete", "pruned"} or r.get("clean_revision") != revision
             for r in reports
         ):
             raise ValueError(
                 "Exact reproduction requires a completed campaign on its recorded clean revision"
             )
+        runtime_path = folder / "runtime_lock.json"
+        if runtime_path.exists() and read_json(runtime_path) != runner.runtime_identity():
+            raise ValueError("Restore the recorded training dependencies to reproduce")
+        for run in runner.spec.runs():
+            report = read_json(folder / "runs" / f"{run.key}.json")
+            if report["state"] == "pruned":
+                search = read_json(folder / "search" / (run.feature_profile + ".json"))
+                if search["spec_fingerprint"] != runner.fingerprint or run.preset in search["finalists"]:
+                    raise ValueError("Pruned run differs from the frozen search history")
+            elif not runner._completed(run):
+                raise ValueError("Original checkpoint identity could not be verified")
         if not (folder / "data_lock.json").exists():
             raise ValueError("Missing original data lock")
         runner.verify_data(load_frames(runner.spec.sources, data_dir()))

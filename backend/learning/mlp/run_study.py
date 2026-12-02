@@ -14,11 +14,11 @@ import argparse
 import json
 from pathlib import Path
 
-import pandas as pd
 from export_comparison import dataset_timeline, export, load_pool, synthetic_frame
 
 from src.data.split import load_split_config
 from src.eval.execution import load_benchmark_profile
+from src.experiments.sources import checked_source
 from src.services.study_artifacts import overview_entry, run_keys
 from src.services.study_artifacts import write_json as write
 
@@ -30,7 +30,7 @@ def work(root, device=None):
     frame = (
         synthetic_frame()
         if source == "synthetic"
-        else pd.read_csv(spec["csv"], parse_dates=["date"], index_col="date")
+        else checked_source(Path(spec["csv"]), source)[0]
     )
     pool = (
         load_pool(Path(spec["csv"]).parent)

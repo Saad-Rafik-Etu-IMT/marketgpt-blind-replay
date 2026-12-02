@@ -51,13 +51,14 @@ def classification_curves(scores, labels):
     y = np.asarray(labels, dtype=bool)
     positives, negatives = int(y.sum()), int((~y).sum())
     if not positives or not negatives:
-        return {"roc": [], "precision_recall": []}
+        return {"roc": [], "precision_recall": [], "average_precision": None}
     order = np.argsort(-scores, kind="stable")
     ranked, labels = np.asarray(scores)[order], y[order]
     ends = np.r_[np.flatnonzero(ranked[:-1] != ranked[1:]), len(ranked) - 1]
     tp, fp = np.cumsum(labels)[ends], np.cumsum(~labels)[ends]
     indexes = np.unique(np.linspace(0, len(ends) - 1, min(500, len(ends))).astype(int))
     return {
+        "average_precision": float(np.sum(np.diff(np.r_[0, tp]) / positives * tp / (tp + fp))),
         "roc": [
             [0.0, 0.0],
             *np.column_stack([fp / negatives, tp / positives])[indexes].tolist(),
@@ -244,7 +245,7 @@ def evaluate_experiment(
     data_dir: Path,
     part: str = "inner_validation",
     split: SplitConfig | None = None,
-    n_boot: int = 1000,
+    n_boot: int | None = None,
 ) -> dict[str, Any]:
     if part not in PARTS:
         raise EvaluationError(f"part must be one of {PARTS}")
@@ -331,6 +332,10 @@ def evaluate_experiment(
             profiles * sum(len(value[0]) for value in baselines.values())
             + (profiles - 1) * len(spec.targets)
         )
+        # Aim for twenty draws in each corrected tail, with a bounded CPU budget.
+        # The scorer explicitly marks families too large for its resolution.
+        if n_boot is None:
+            n_boot = min(50_000, max(1_000, 800 * family_size))
         for ps in spec.candidates():
             runs = [
                 r
@@ -483,7 +488,7 @@ def evaluate_experiment(
             "Independent confirmation, calibration and economic review require student assessment.",
         ],
     }
-    result["ablation"] = ablation(spec, losses, n_boot)
+    result["ablation"] = ablation(spec, losses, n_boot or 1000)
     out = _finite(result)
     target_path = folder / "evaluation" / f"{part}.json"
     target_path.parent.mkdir(exist_ok=True)

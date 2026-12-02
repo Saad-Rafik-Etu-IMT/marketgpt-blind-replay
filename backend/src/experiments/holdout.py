@@ -19,11 +19,11 @@ from src.config import get_settings
 from src.datasets import DatasetSpec, build_dataset
 from src.datasets.manifest import clean_revision, read_manifest
 from src.evaluation.stats import loss_name, paired_difference, row_losses
-from src.experiments.locking import writer_lock
 from src.experiments.models import load_run_model
 from src.experiments.runner import Runner, _finite, common_lookback
 from src.experiments.sources import SYNTHETIC, SYNTHETIC_SIGNAL, load_frames
 from src.features.canonical import to_canonical
+from src.services.artifact_lock import writer_lock
 from src.services.study_artifacts import read_json, write_json
 from src.targets import get_target
 

@@ -88,6 +88,7 @@ def test_classification_curves_handle_ties_and_absent_class():
     )
     assert points["roc"] == [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]]
     assert points["precision_recall"][-1] == [1.0, 0.5]
+    assert classification_curves(np.array([0.6, 0.6, 0.3]), np.array([1, 0, 1]))["average_precision"] == pytest.approx((0.5 + 2/3) / 2)
     assert classification_curves(np.ones(3), np.ones(3))["roc"] == []
 
 

@@ -385,7 +385,7 @@ def test_evaluation_refusals(finished, tmp_path):
 def test_api_evaluate_and_read(finished, monkeypatch):
     data, folder = finished
     monkeypatch.setattr(routes_experiments, "data_dir", lambda: data)
-    monkeypatch.setattr(routes_experiments, "worker", None)
+    monkeypatch.setattr(routes_experiments, "workers", {})
     client = TestClient(create_app())
     response = client.post(f"/api/experiments/{folder.name}/evaluate")
     assert response.status_code == 200 and response.json()["results"] == 6
@@ -408,5 +408,4 @@ def test_api_evaluate_and_read(finished, monkeypatch):
     write_spec(queued, ExperimentSpec(**SPEC))
     assert client.post(f"/api/experiments/{queued.name}/evaluate").status_code == 409
     monkeypatch.setattr(routes_experiments, "_running", lambda: True)
-    monkeypatch.setattr(routes_experiments, "active_id", folder.name)
     assert client.post(f"/api/experiments/{folder.name}/evaluate").status_code == 409

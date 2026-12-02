@@ -58,6 +58,9 @@ def _provenance(path: Path, name: str) -> dict:
 def checked_source(path: Path, name: str):
     """Read one consistent version. A mixed-period legacy archive needs a development export."""
     record = _provenance(path, name)
+    managed = path.name == "bars.csv" and path.parent.parent.name == "imports"
+    if managed and not (record.get("sha256") and record.get("origin")):
+        raise ValueError("Missing immutable source provenance")
     cutoff = load_split_config().validation_end
     if record.get("last_date", "") > cutoff.isoformat():
         raise ValueError(
@@ -76,6 +79,10 @@ def checked_source(path: Path, name: str):
     digest = hashlib.sha256(content).hexdigest()
     if record.get("sha256") and digest != record["sha256"]:
         raise ValueError("CSV differs from recorded provenance SHA-256")
+    if managed:
+        identity = hashlib.sha256(record["origin"].encode() + b"\0" + content).hexdigest()
+        if name.rsplit("_", 1)[-1] != identity[:20]:
+            raise ValueError("Source identity differs from its origin or CSV")
     frame = pd.read_csv(io.BytesIO(content), parse_dates=["date"], index_col="date")
     validated = to_canonical(frame)
     if not validated.index.equals(validated.index.normalize()):
