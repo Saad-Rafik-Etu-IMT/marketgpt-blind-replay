@@ -70,3 +70,8 @@ backend/data/comparisons/
 *.npz
 backend/data/studies/
 backend/data/e2e-studies-*/
+
+# Secrets / local configuration
+.env
+.env.*
+!.env.example
